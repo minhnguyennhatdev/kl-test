@@ -31,7 +31,48 @@ A `SELECT` then an `INSERT` cannot close that window, however carefully the
 application is written — and it is the default shape a code generator produces,
 which is part of why it was worth building around.
 
-## 2. The decision everything else follows from
+## 2. What the brief leaves open
+
+The brief is deliberately ambiguous and asks for assumptions to be documented.
+These are the eighteen this build makes, each with what it would cost to reverse.
+`Core` means the schema or the central design decision depends on it; `expensive`
+means a rework; `cheap` means a configuration change or a new column.
+
+| # | Ambiguity | Assumption taken | Reverse |
+|---|---|---|---|
+| ASM-1 | Who picks the technician and bay? | **The system assigns them.** The request carries vehicle, service type, dealership and desired time only — exactly as the brief words it. `preferredTechnicianId` is a soft hint that reorders candidates and never makes an unqualified or busy one eligible. | cheap |
+| ASM-2 | Is slot discovery in scope? | **Yes.** `GET /availability` is advisory and may be stale; `POST /appointments` is authoritative. The split is the central architectural idea (§6, [ADR 0003](adr/0003-advisory-reads-authoritative-writes.md)). | core |
+| ASM-3 | Behaviour on conflict | **409 carrying the three nearest viable alternatives**, so an advisor can offer them while the customer is still on the phone. | cheap |
+| ASM-4 | Several services per appointment | **One service type per appointment.** A bundle changes duration, the union of required skills and possibly the resource count. | expensive |
+| ASM-5 | Where duration comes from | **A fixed property of the service type.** Per-model labour times exist in a real DMS; the override field is reserved on the request and unused. | cheap |
+| ASM-6 | Technician concurrency | **Exclusive.** One technician, one vehicle, for the whole duration. | core |
+| ASM-7 | Bay occupancy | **The whole duration**, not just lift time. | core |
+| ASM-8 | What "qualified" means | **Set containment**: `technician.skills ⊇ serviceType.required_skills`. Certification expiry is a future column, not enforced. | cheap |
+| ASM-9 | Opening hours and shifts | **In scope and modelled.** The brief never mentions them; without them the system books a service at 3am on Christmas Day. | core |
+| ASM-10 | Multi-day services | **Not supported.** A booking fits inside one opening window and one shift. Bodywork is explicitly excluded. | expensive |
+| ASM-11 | Turnaround buffer | **Per dealership, default 0.** Carried in the blocking range, not a second code path (§4). | cheap |
+| ASM-12 | Lead time and horizon | **At least 2h ahead, at most 90 days out.** Both configuration. | cheap |
+| ASM-13 | Who the caller is | **A service-advisor-facing API.** Auth is stubbed as a header principal carrying a dealership scope; the OIDC seam exists and is not wired. | cheap |
+| ASM-14 | Tenancy | **Multi-dealership.** Every query is scoped by `dealership_id`, which is also the documented sharding key (§10). | core |
+| ASM-15 | Cancellation | **Any time, free, slot released immediately.** No window, no fee. | cheap |
+| ASM-16 | Notifications | **Out of scope**, stubbed behind an `appointment.confirmed` outbox row. | cheap |
+| ASM-17 | Vehicle double-booking | **Prevented.** A vehicle cannot be on two ramps at once, at this dealership or any other. Not in the brief; obviously true in the domain. | core |
+| ASM-18 | Parts, loan cars, drop-off vs wait | **Out of scope**, named as the integration seam to the Supply domain. | cheap |
+
+Two more that are not obvious enough to leave unsaid:
+
+- **`NO_SHOW` does not free the slot. Only `CANCELLED` does.** The workshop's time
+  was consumed and the customer may still turn up. That asymmetry is a single
+  predicate on the exclusion constraints, and it is deliberate.
+- **Technician shifts are materialised** as concrete ranges over the booking
+  horizon rather than evaluated as recurrence rules at query time. Recurrence plus
+  exceptions plus daylight saving, evaluated per query, is a correctness minefield;
+  concrete ranges make availability an ordinary range query and make the tests
+  honest.
+
+---
+
+## 3. The decision everything else follows from
 
 The invariant lives in the schema, as PostgreSQL `EXCLUDE` constraints over
 `tstzrange`:
@@ -65,7 +106,65 @@ Two consequences run through the whole codebase:
   turnaround buffer, while the customer is told the *service* range. One column
   pair for each, with a `CHECK` that the blocking range covers the service range.
 
-## 3. Shape
+## 4. The data model
+
+Everything hangs off a dealership, because nothing in this domain crosses one.
+
+```
+dealership ──┬── opening_hours       weekly windows, ISO weekday, local wall clock
+             ├── opening_exception   dated override: bank holiday, or one-off hours
+             ├── service_bay         capabilities[]  LIFT · ALIGNMENT_RIG · EV_CHARGER
+             ├── technician          skills[]        EV_HV · DIAGNOSTICS · MOT
+             │      └── technician_shift     materialised tstzrange, non-overlapping
+             ├── service_type        code · duration_minutes
+             │                       required_skills[] · required_capabilities[]
+             ├── customer ── vehicle          VIN, globally unique
+             └── appointment         ◄── the booking record
+
+resource_blackout    technician XOR bay, over a tstzrange    sickness, maintenance
+appointment_event    append-only audit trail
+idempotency_key      claimed inside the booking transaction
+outbox               written inside the booking transaction
+```
+
+`appointment` is where the scenario's "Confirmed Appointment Record" lives: it
+associates a customer, a vehicle, a service type, **one technician and one bay**
+over a half-open interval, with a status.
+
+Four things about it are deliberate and none of them is obvious.
+
+**Two ranges, one stored as a range.** `service_starts_at` / `service_ends_at` is
+what the customer is told. `slot tstzrange` is what the resources are blocked
+for — the service *plus* the dealership's turnaround buffer. The exclusion
+constraints operate on `slot`, so a 15-minute turnaround is enforced by the same
+mechanism as overlap itself rather than by a second code path that someone can
+forget. A `CHECK` requires `slot` to contain the service range, so the two cannot
+drift apart.
+
+**Bounds are constrained, not merely conventional.** `CHECK (lower_inc(slot) AND
+NOT upper_inc(slot))` means the database rejects a row that is not half-open.
+Inclusivity is the single most dangerous detail in interval code — make the upper
+bound inclusive and every back-to-back booking in the workshop is refused — so it
+is enforced rather than remembered.
+
+**Skills and capabilities are arrays with GIN indexes**, and qualification is set
+containment (`@>`). A join table would be more normal and would buy nothing here:
+these sets are tiny, read on every availability query, and never queried from the
+other direction.
+
+**A blackout names exactly one resource**, guarded by
+`CHECK (num_nonnulls(technician_id, service_bay_id) = 1)`, rather than carrying a
+polymorphic `resource_type` + `resource_id` pair. Real foreign keys survive, and
+because a blackout is the same interval type as an appointment, availability
+subtracts both with one code path.
+
+One detail reaches outside the dealership: **VIN is globally unique.** One
+physical vehicle exists once, whichever dealership services it, which is what
+makes the vehicle overlap constraint meaningful across tenants (ASM-17).
+
+---
+
+## 5. Shape
 
 ```
                     ┌───────────────────────────────────────────┐
@@ -91,7 +190,25 @@ clock itself is injected (`IClock`), so lead time, booking horizon and
 daylight-saving behaviour are deterministic under test rather than "re-run it in
 March".
 
-## 4. The two halves of the API
+## 6. The two halves of the API
+
+```
+GET    /api/v1/dealerships/{id}/availability   advisory; may be stale
+POST   /api/v1/appointments                    Idempotency-Key required
+GET    /api/v1/appointments                    window, status, technician, VIN
+GET    /api/v1/appointments/{id}
+PATCH  /api/v1/appointments/{id}               reschedule
+POST   /api/v1/appointments/{id}/cancellation  retry-safe
+
+GET    /healthz  /readyz  /metrics  /openapi.json  /harness   outside the prefix
+```
+
+Failures are RFC 9457 problem+json with a stable machine-readable `type`, because
+a booking client has to tell them apart without reading English. The full list of
+slugs is in the README; the split that matters is in §8. The document at
+`/openapi.json` is generated from the same Zod schemas that validate requests, so
+it cannot describe an API this service does not serve
+([ADR 0006](adr/0006-generated-contract-and-cut-tracing.md)).
 
 **Reads are advisory. Writes are authoritative.**
 ([ADR 0003](adr/0003-advisory-reads-authoritative-writes.md))
@@ -112,7 +229,7 @@ Candidate starts are anchored to the **dealership's opening time**, not the
 caller's clock, so a 30-minute granularity offers 08:00, 08:30, 09:00: the times a
 service advisor says out loud.
 
-## 5. Booking, step by step
+## 7. Booking, step by step
 
 ```
 POST /appointments
@@ -153,7 +270,7 @@ Four details that are not obvious, each of which cost something to learn:
   the next pair". Lowering it from 1500ms to 500ms took a 12-way race from 8–10
   seconds to under two, with *more* bookings succeeding.
 
-## 6. The four ways a write loses, and what each becomes
+## 8. The four ways a write loses, and what each becomes
 
 The database is the authority, so the interesting work is translating what it says
 into something a client can act on.
@@ -176,7 +293,7 @@ The **422/409 split** is the one a client most needs: 422 means *never* — nobo
 here holds that skill, the dealership is shut — and 409 means *not then*. A client
 that cannot tell them apart either gives up too early or retries for ever.
 
-## 7. Running it
+## 9. Running it
 
 - **Logs.** Pino JSON to stdout. Every line emitted while handling a request
   carries its `correlationId` and `dealershipId`, via `AsyncLocalStorage` rather
@@ -202,7 +319,7 @@ that cannot tell them apart either gives up too early or retries for ever.
 - **Migrations are forward-only and the application never runs them itself**, which
   is what makes the readiness answer meaningful.
 
-## 8. Where it goes next, and where it breaks
+## 10. Where it goes next, and where it breaks
 
 **Sharding key: `dealership_id`.** No operation in the domain crosses a dealership
 boundary — not booking, not reading, not the diary — so the data partitions along
@@ -222,7 +339,7 @@ o'clock on a Monday — and the levers are already in configuration:
 assignment past the pair cap, no overrun cascade, an outbox with no relay, no bulk
 reassignment when a technician calls in sick, stubbed auth.
 
-## 9. Deliberately not built
+## 11. Deliberately not built
 
 Out of scope, and said so rather than half-done: multi-service appointments, parts
 and loaner cars, customer notifications beyond an outbox row, the OIDC wiring
@@ -231,7 +348,7 @@ first cut line, and cut, because the dependency weight bought little that the
 correlation id and the metrics do not already give a reviewer running this
 locally. The seam is a single interceptor.
 
-## 10. With another week
+## 12. With another week
 
 1. Replace greedy assignment with a matching pass over the whole candidate set,
    removing the B5 limitation rather than documenting it.

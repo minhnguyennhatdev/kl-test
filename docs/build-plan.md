@@ -320,11 +320,12 @@ Idempotency is implemented as `INSERT … ON CONFLICT DO NOTHING` on the key tab
 | E3 | Vehicle already booked elsewhere → DB rejects | integration |
 | E4 ★ | Duplicate submit replays, creates no second booking | integration + concurrency |
 | E5 | Malformed input: negative duration, end before start | contract |
-| F1 | Technician sickness → blackout covers it; bulk reassignment *out of scope* | integration (partial) |
+| F1 | Technician sickness → blackout covers it; bulk reassignment *out of scope* | covered by F2's shared blackout path |
 | F2 | Bay maintenance blackout behaves exactly like a booking | integration |
 | F3 | Dealer A cannot read or book dealer B | contract |
-| F4 | Availability across a week × 12 bays × 20 techs stays cheap | benchmark |
+| F4 | Availability across a week × 12 bays × 20 techs stays cheap | *cut (§7); replaced by a fixed-query-count test* |
 | G1 | DB failure mid-booking leaves no row and emits no event | integration |
+| G4 | Two bookings reaching for each other's resources deadlock; the loser retries | integration |
 | G2 | Conflict on candidate #1 doesn't poison the transaction (`SAVEPOINT`) | integration |
 | G3 | Stale availability offering a gone slot fails cleanly as 409 | integration |
 | — | Property: no two accepted bookings for one resource ever overlap | property |

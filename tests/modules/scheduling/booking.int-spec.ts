@@ -99,6 +99,46 @@ describe('booking a service appointment', () => {
       expect(outbox.rows[0].topic).toBe('appointment.confirmed');
       expect(outbox.rows[0].payload.appointmentId).toBe(appointment.id);
     });
+
+    it('G1 · a failure mid-booking leaves no row, no event and no claimed key', async () => {
+      // Fail the outbox insert, which the repository writes last. Everything
+      // before it has already succeeded, so anything that survives was not in
+      // the transaction it claimed to be in.
+      await db.pool.query(`
+        CREATE OR REPLACE FUNCTION g1_outbox_fails() RETURNS trigger AS $BODY$
+          BEGIN RAISE EXCEPTION 'simulated failure writing the outbox'; END;
+        $BODY$ LANGUAGE plpgsql;
+        CREATE TRIGGER g1_outbox_fails BEFORE INSERT ON outbox
+          FOR EACH ROW EXECUTE FUNCTION g1_outbox_fails();
+      `);
+
+      const key = randomUUID();
+      try {
+        await expect(service.book(command({ idempotencyKey: key }))).rejects.toThrow();
+      } finally {
+        await db.pool.query('DROP TRIGGER g1_outbox_fails ON outbox');
+      }
+
+      const counts = await db.pool.query<{ table: string; n: number }>(`
+        SELECT 'appointment' AS table, count(*)::int AS n FROM appointment
+        UNION ALL SELECT 'appointment_event', count(*)::int FROM appointment_event
+        UNION ALL SELECT 'outbox', count(*)::int FROM outbox
+        UNION ALL SELECT 'idempotency_key', count(*)::int FROM idempotency_key
+      `);
+
+      expect(counts.rows).toEqual([
+        { table: 'appointment', n: 0 },
+        { table: 'appointment_event', n: 0 },
+        { table: 'outbox', n: 0 },
+        // Releasing the key matters most: a caller whose booking failed must be
+        // able to retry it, not be told for ever that it is already in flight.
+        { table: 'idempotency_key', n: 0 },
+      ]);
+
+      // And the retry works, now that the failure is gone.
+      const { appointment } = await service.book(command({ idempotencyKey: key }));
+      expect(appointment.status).toBe('CONFIRMED');
+    });
   });
 
   describe('assignment strategy', () => {

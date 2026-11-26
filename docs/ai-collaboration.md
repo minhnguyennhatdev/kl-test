@@ -7,6 +7,12 @@ how it was verified independently.
 **Working rule:** no business rule is accepted until a test exists that fails when
 that rule is removed.
 
+**On the dates.** Every entry below is 26 November 2026, because that is when this
+was built — one sitting, `git log` running from 12:18 to 17:43 across seven
+commits. The entries are in the order the problems happened, and each one lines up
+with the commit that resolved it. The repetition is a short calendar, not a
+reconstruction.
+
 ---
 
 ## 2026-11-26 · Design before code

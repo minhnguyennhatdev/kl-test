@@ -16,18 +16,23 @@ computer enforces.
 > *unrepresentable* — from any code path, any replica, any future bug.
 > See [ADR 0002](docs/adr/0002-exclusion-constraints.md).
 
-## Status
+## What is here
 
-| Milestone | State |
-|---|---|
-| **M0 — rails** | ✅ Nest 12 on the Node adapter, config validation, structured logging, liveness/readiness, Docker Compose, CI, Vitest |
-| **M1 — schema and the invariant** | ✅ Migrations, three exclusion constraints, seed data, 11 integration tests proving the invariant |
-| **M2 — pure domain layer** | ✅ interval algebra, opening hours and DST, qualification, status machine, booking policy — 102 tests in ~200ms |
-| **M3 — booking write path** | ✅ candidate resolution, assignment strategy, `SAVEPOINT` retry, idempotency, problem+json |
-| **M4 — availability and lifecycle** | ✅ advisory reads in a fixed number of queries, reschedule, cancel, 409s carrying alternatives, deadlock handling |
-| **M5 — observability, contract, demo** | ✅ correlation ids, Prometheus metrics, OpenAPI generated from the Zod schemas, a one-file harness and a committed race proof |
+Complete and running: the schema and its three exclusion constraints, a pure
+domain layer, the booking write path with idempotency and candidate retry,
+advisory availability in a fixed number of queries, reschedule and cancel, 409s
+that carry alternatives, correlation ids, Prometheus metrics, an OpenAPI document
+generated from the schemas that validate requests, a demo client and a committed
+concurrency proof.
 
-Full plan, including the 36-scenario test matrix and the cut lines:
+**227 tests**, all passing: 159 unit and property tests in about 400ms with no
+Docker, and 68 integration and concurrency tests against a real PostgreSQL.
+Lint and `tsc --noEmit` are clean. CI runs all four on every push.
+
+Not built, and said so rather than left to be found: [Known
+limitations](#known-limitations). The design document is
+[`docs/system-design.md`](docs/system-design.md); the plan it was built to,
+including the 36-scenario test matrix and the cut lines, is
 [`docs/build-plan.md`](docs/build-plan.md).
 
 ## Quick start
@@ -102,6 +107,11 @@ src/
 │   ├── health/              liveness and readiness
 │   └── scheduling/          the feature
 │       ├── scheduling.module.ts
+│       ├── scheduling.interface.ts   ports + Symbol tokens
+│       ├── scheduling.service.ts     provider wiring
+│       ├── *.controller.ts           HTTP, Zod-validated
+│       ├── dtos/            Zod schemas; the OpenAPI document is generated from these
+│       ├── implements/      booking + availability services, repositories, SQL
 │       └── domain/          pure rules — no Nest, no I/O, no clock reads
 └── cli/                     migrate, seed, openapi — compiled so they ship in the image
 
@@ -128,10 +138,10 @@ through `@app`, `@commons/*`, `@configs/*`, `@databases/*` and `@modules/*`.
 [ADR 0001](docs/adr/0001-layering.md) records what was adopted, what was adapted
 for this stack, and why.
 
-## What M1 actually proves
+## The invariant, proved without application code
 
-`test/integration/appointment-constraints.int-spec.ts` contains **no application
-code**. It asserts that the database by itself cannot hold a double-booked
+`tests/databases/postgres/appointment-constraints.int-spec.ts` contains **no
+application code**. It asserts that the database by itself cannot hold a double-booked
 workshop:
 
 - back-to-back bookings (09:00–10:00 then 10:00–11:00) are **accepted** — ranges
@@ -150,12 +160,12 @@ workshop:
 
 ```
  Test Files  1 passed (1)
-      Tests  11 passed (11)
+      Tests  12 passed (12)
 ```
 
-## What M2 adds
+## The rules, and why they are pure
 
-`src/scheduling/domain/` holds the rules, and nothing else. No Nest decorator, no
+`src/modules/scheduling/domain/` holds the rules, and nothing else. No Nest decorator, no
 I/O, no call to `Date.now()` — time arrives through the injected `CLOCK` port — so
 the whole layer is exercised without Docker in under a second.
 
@@ -185,7 +195,7 @@ The suite was checked against a deliberate regression: changing `overlaps()` fro
 booking in the workshop — turns three tests red, one of them the property test.
 A green suite here means something.
 
-## The API so far
+## The API
 
 ```
 GET   /api/v1/dealerships/{id}/availability   advisory; may be stale
@@ -354,9 +364,9 @@ Named here rather than left to be discovered.
 ## Assumptions
 
 The brief is deliberately ambiguous and asks for assumptions to be documented.
-All 18 are listed with their reversibility cost in
-[`docs/build-plan.md`](docs/build-plan.md#1-assumption-register). The ones that
-shape the schema:
+All 18 are listed with the cost of reversing each one in
+[`docs/system-design.md` §2](docs/system-design.md#2-what-the-brief-leaves-open).
+The ones that shape the schema:
 
 - a service occupies **one technician and one bay for its whole duration**;
 - duration is a **fixed property of the service type**;
@@ -369,27 +379,58 @@ shape the schema:
 
 ## AI Collaboration Narrative
 
-Full dated log, written while building: [`docs/ai-collaboration.md`](docs/ai-collaboration.md).
+Full dated log, written while building, with the prompt, what came back, the
+verdict and how it was checked:
+[`docs/ai-collaboration.md`](docs/ai-collaboration.md).
 
-**Strategy.** The AI was directed as a design adversary before being used as a code
-generator. It decomposed the scenario into 36 concrete scenarios and 18
+**Strategy.** The AI was directed as a design adversary before being used as a
+code generator. It decomposed the scenario into 36 test scenarios and 18
 ambiguities *before* any scaffolding existed, which is what moved the schema
-invariant to the front of the build order instead of the end.
+invariant to the front of the build order instead of the end. The race is
+invisible to sequential tests; finding it in design rather than in a demo is the
+whole difference.
 
-**Verification.** One rule governs acceptance: no business rule is accepted until a
-test exists that fails when that rule is removed. The invariant is proved against a
-real PostgreSQL with no application code in the picture, so the test cannot pass for
-the wrong reason.
+**Verification.** One rule governs acceptance: *no business rule is accepted until
+a test exists that fails when that rule is removed.* Applied literally, and
+spot-checked by mutation — changing `overlaps()` from `<` to `<=` turns three
+tests red; adding a field to a request schema turns the contract drift guard red.
+A test that passes with and without the rule is proving nothing.
 
-**What was caught.** The generated scaffold arrived wired to a hosted telemetry
-service — removed. A compose file that would have started the API against an empty
-schema on any clean machine — corrected to a one-shot migration service. A test of
-my own that asserted contention while contending for nothing — it failed, and the
-failure was the point. Two environment faults (a host PostgreSQL shadowing the
-container on port 5432, an npm dependency-resolution bug) that would each have been
-misread as broken code.
+**The three catches worth the most**, because each one overturned something that
+looked right:
+
+- **A twenty-line probe beat a confident argument.** I reasoned my way to a firm
+  conclusion about MVCC — that rescheduling an appointment would collide with the
+  slot it was vacating — and drafted a two-statement workaround for it. The real
+  database was sitting right there. The probe took two minutes and said the
+  opposite: an exclusion constraint is checked against *other* rows, so a
+  reschedule is a plain `UPDATE` that keeps the appointment id. The workaround was
+  deleted unwritten ([ADR 0005](docs/adr/0005-moving-an-appointment.md)).
+- **152 green tests, and the first real HTTP request returned 400.** The
+  validation schema used `z.uuid()` where Zod 4 wanted `z.guid()`, and every
+  fixture had been written against the same wrong assumption. Tests written
+  alongside the code inherit its blind spots; only traffic from outside found it.
+- **The race script found three bugs the 226-test suite could not.**
+  `scripts/race.ts` was built as a demo and was green on the invariant from the
+  first run — and on every one of the 226 tests that existed at the time — but red
+  on an assertion added almost as an afterthought: *winners
+  must equal the capacity availability advertised.* That line exposed a candidate
+  cap spent row-major on two technicians out of five, an idempotency key that
+  committed as `IN_FLIGHT` when a booking gave up (so a client's own retry would
+  be refused for ever), and a write path that queued on contention until the
+  statement budget ran out. **My first fix for the last one made it worse** — 500s
+  went from three to eight — because I shipped a theory instead of reading the
+  log, which took ten seconds and named a cause I had not considered.
+
+**Also caught, and cheaper:** a generated scaffold wired to a hosted telemetry
+service; a compose file that would have started the API against an empty schema on
+any clean machine; a test of mine that asserted contention while contending for
+nothing; random fixture ids whose flakiness was hiding an intermittent 500; and a
+harness that rendered an 08:00 Reading slot as 15:00, found by opening the page
+rather than by any test.
 
 **What the AI was genuinely better at:** migration boilerplate, fixtures, the
-mechanical parts of the Kysely schema types. **Where it needed direction:** anything
-that was a decision rather than a pattern — bound inclusivity, which statuses
-release a slot, whether readiness should be allowed to self-heal.
+mechanical parts of the Kysely schema types, Zod-to-OpenAPI plumbing.
+**Where it needed direction:** anything that was a decision rather than a pattern —
+bound inclusivity, which statuses release a slot, whether readiness should be
+allowed to self-heal, and whether to wait or move on under contention.
