@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { halfOpenRange } from './range.js';
+import { halfOpenRange } from '@databases/postgres/range.js';
 
 describe('halfOpenRange', () => {
   it('emits an inclusive lower and exclusive upper bound', () => {

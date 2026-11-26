@@ -5,8 +5,8 @@ import {
   fitsWithinOpeningHours,
   openingWindowsFor,
   type OpeningSchedule,
-} from './opening-hours.js';
-import { TimeSlot } from './time-slot.js';
+} from '@modules/scheduling/domain/opening-hours.js';
+import { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
 
 // March 2026 is GMT in London, so local times read as UTC. 2026-03-02 is a Monday.
 const schedule: OpeningSchedule = {

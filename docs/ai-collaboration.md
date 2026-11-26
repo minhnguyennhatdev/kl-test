@@ -173,3 +173,51 @@ lint, both suites, a `dist` boot and a container rebuild were re-run after each.
 The alias rewrite in particular is not obvious from a passing test run — `npm test`
 resolves aliases through Vitest, so only running the built `dist` proves
 `tsc-alias` did its job.
+
+---
+
+## 2026-11-26 · M3 — the bug no test could have caught
+
+**What happened:** the booking write path landed with 35 integration tests green
+against a real PostgreSQL, plus 117 unit tests. Then the first real HTTP request
+against the seeded database returned `400 dealershipId: Invalid UUID`.
+
+**Cause:** the Zod schema used `z.uuid()`, which enforces the RFC-4122 version and
+variant bits. Postgres' `uuid` type does not — it accepts any 8-4-4-4-12 hex
+string — and the seed uses memorable ids like
+`11111111-1111-1111-1111-111111111111` so demos and the video script stay stable.
+The API was validating more strictly than the column, so every id that actually
+existed in the database was rejected.
+
+**Why the tests were blind to it:** every fixture builds its ids with
+`gen_random_uuid()`, which returns proper v4. The tests and the code shared the
+same wrong assumption, which is the failure mode automated tests cannot see on
+their own. Only driving the deployed binary against the seeded data exposed it.
+
+**Fix and guard:** `z.guid()`, with a comment saying why, and a regression test
+asserting the schema accepts an id the database accepts. The entry is here because
+the lesson generalises: a suite written alongside the code inherits its
+assumptions, so something outside that loop — a real request, a real dataset —
+has to close the circle.
+
+---
+
+## 2026-11-26 · M3 — the SAVEPOINT, caught in design rather than production
+
+The trap recorded back in M1 arrived on schedule. Retrying the next candidate pair
+after a `23P01` only works inside a `SAVEPOINT`; without one the retry dies with
+`25P02 current transaction is aborted`, and the symptom is a booking that fails
+while capacity is sitting free.
+
+It was written into `AGENTS.md` before any of this code existed, so it was built
+in rather than debugged. Two integration tests pin it: one where every candidate
+pair was taken in between, which must give up cleanly, and one where the first
+pair was taken and the second was not, which must book on the second **inside the
+same transaction**. The second test is the one that would fail without the
+savepoint.
+
+**The general point:** the cheapest place to catch a class of bug is the place
+where you write down that it exists. The first-party `@nestjs/idempotency` package
+was evaluated the same way and rejected for a reason now in
+[ADR 0004](adr/0004-idempotent-booking.md) — it cannot share the booking's
+transaction, which is the entire mechanism.

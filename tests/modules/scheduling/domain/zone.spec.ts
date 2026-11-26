@@ -1,8 +1,8 @@
 import { DateTime } from 'luxon';
 import { describe, expect, it } from 'vitest';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
-import { TimeSlot } from './time-slot.js';
-import { instantAt, isoWeekdayOf, localDateOf, parseLocalTime } from './zone.js';
+import { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
+import { instantAt, isoWeekdayOf, localDateOf, parseLocalTime } from '@modules/scheduling/domain/zone.js';
 
 const LONDON = 'Europe/London';
 const localIso = (instant: Date, zone = LONDON) =>

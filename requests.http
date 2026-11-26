@@ -1,0 +1,126 @@
+### Unified Service Scheduler — worked examples
+### Run `docker compose up --build` first. Ids below come from the seed.
+
+@host = http://localhost:3000
+@dealership = 11111111-1111-1111-1111-111111111111
+@dave = 31111111-0000-0000-0000-000000000001
+
+### Liveness — no dependencies, outside the api/v1 prefix
+GET {{host}}/healthz
+
+### Readiness — database reachable and schema current
+GET {{host}}/readyz
+
+### Book an interim service.
+### The request names a vehicle, a service type, a dealership and a time.
+### It does NOT name a technician or a bay: the system assigns those.
+POST {{host}}/api/v1/appointments
+content-type: application/json
+idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0001
+x-dealership-id: {{dealership}}
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "WVWZZZ1KZAW000001",
+  "serviceTypeCode": "INTERIM_SERVICE",
+  "desiredStart": "2026-12-01T09:00:00Z"
+}
+
+### Send it again with the SAME Idempotency-Key.
+### 200, the original booking, and nothing new was created.
+POST {{host}}/api/v1/appointments
+content-type: application/json
+idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0001
+x-dealership-id: {{dealership}}
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "WVWZZZ1KZAW000001",
+  "serviceTypeCode": "INTERIM_SERVICE",
+  "desiredStart": "2026-12-01T09:00:00Z"
+}
+
+### Same car, overlapping time, a fresh key.
+### 409 vehicle-already-booked — a car cannot be on two ramps at once.
+POST {{host}}/api/v1/appointments
+content-type: application/json
+idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0002
+x-dealership-id: {{dealership}}
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "WVWZZZ1KZAW000001",
+  "serviceTypeCode": "EV_BATTERY_HEALTH",
+  "desiredStart": "2026-12-01T09:30:00Z"
+}
+
+### A specialist job. Only Aisha is EV-HV certified and only Bay 4 has a charger,
+### so there is exactly one legal pair.
+POST {{host}}/api/v1/appointments
+content-type: application/json
+idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0003
+x-dealership-id: {{dealership}}
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "KMHC851HFNU000003",
+  "serviceTypeCode": "EV_BATTERY_HEALTH",
+  "desiredStart": "2026-12-01T09:00:00Z"
+}
+
+### A preferred technician is a hint, never a guarantee (ASM-1).
+POST {{host}}/api/v1/appointments
+content-type: application/json
+idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0004
+x-dealership-id: {{dealership}}
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "W0LXXXBEN00000004",
+  "serviceTypeCode": "FULL_SERVICE",
+  "desiredStart": "2026-12-01T13:00:00Z",
+  "preferredTechnicianId": "{{dave}}"
+}
+
+### Sunday. The dealership has no opening hours that day.
+### 422 outside-opening-hours.
+POST {{host}}/api/v1/appointments
+content-type: application/json
+idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0005
+x-dealership-id: {{dealership}}
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "WF0XXXTTGXKA00002",
+  "serviceTypeCode": "INTERIM_SERVICE",
+  "desiredStart": "2026-12-06T09:00:00Z"
+}
+
+### No Idempotency-Key. 400 — a retry must not be able to book twice.
+POST {{host}}/api/v1/appointments
+content-type: application/json
+x-dealership-id: {{dealership}}
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "WF0XXXTTGXKA00002",
+  "serviceTypeCode": "INTERIM_SERVICE",
+  "desiredStart": "2026-12-02T09:00:00Z"
+}
+
+### Booking into someone else's dealership. 403.
+POST {{host}}/api/v1/appointments
+content-type: application/json
+idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0006
+x-dealership-id: 99999999-9999-9999-9999-999999999999
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "WF0XXXTTGXKA00002",
+  "serviceTypeCode": "INTERIM_SERVICE",
+  "desiredStart": "2026-12-02T09:00:00Z"
+}
+
+### Read one back. Replace the id with one from a 201 above.
+GET {{host}}/api/v1/appointments/00000000-0000-0000-0000-000000000000
+x-dealership-id: {{dealership}}

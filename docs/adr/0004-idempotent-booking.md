@@ -1,12 +1,27 @@
 # ADR 0004 — Booking requires an Idempotency-Key
 
-**Status:** accepted · **Date:** 2026-11-26 · **Implementation:** M3
+**Status:** accepted · **Date:** 2026-11-26 · **Implemented:** M3
 
 ## Context
 
 A service advisor books over the phone. The button is double-clicked, or the
 response times out and the client retries. Without protection the customer gets two
 appointments and the workshop loses a slot it could have sold.
+
+## Options considered
+
+`@nestjs/idempotency` is the first-party package for exactly this, and it was the
+first thing checked. It was not used, for two reasons:
+
+1. **The key has to be claimed inside the booking transaction.** The package wraps
+   the handler and keeps keys in its own store, so a key outlives a booking that
+   rolled back, and two simultaneous retries race instead of one blocking on the
+   other's uncommitted row. Sharing the transaction is the whole mechanism here.
+2. Its PostgreSQL store is built on Drizzle or TypeORM. This project uses Kysely,
+   for the reasons in ADR 0002.
+
+The hand-rolled version is one table and about forty lines, and it buys exact
+transactional semantics.
 
 ## Decision
 

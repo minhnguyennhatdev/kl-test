@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
-import { TimeSlot, containedInAny, overlapsAny } from './time-slot.js';
+import { TimeSlot, containedInAny, overlapsAny } from '@modules/scheduling/domain/time-slot.js';
 
 const at = (iso: string) => new Date(iso);
 const slot = (startIso: string, endIso: string) => TimeSlot.of(at(startIso), at(endIso));

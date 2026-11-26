@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { holdsAll, isCapable, isQualified, missingFrom } from './qualification.js';
+import { holdsAll, isCapable, isQualified, missingFrom } from '@modules/scheduling/domain/qualification.js';
 
 describe('qualification matching', () => {
   const evBatteryCheck = {

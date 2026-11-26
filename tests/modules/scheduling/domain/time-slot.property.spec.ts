@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { TimeSlot } from './time-slot.js';
+import { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
 
 /**
  * The interval algebra is the foundation every booking rule stands on, and its

@@ -6,8 +6,8 @@ import {
   createFixtures,
   insertAppointment,
   type Fixtures,
-} from '../support/fixtures.js';
-import { startTestDatabase, truncateBookings, type TestDatabase } from '../support/postgres.js';
+} from '@tests/support/fixtures.js';
+import { startTestDatabase, truncateBookings, type TestDatabase } from '@tests/support/postgres.js';
 
 /**
  * M1 — the foundation.

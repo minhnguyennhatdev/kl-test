@@ -5,7 +5,7 @@ import {
   assertTransition,
   canTransition,
   holdsResources,
-} from './appointment-status.js';
+} from '@modules/scheduling/domain/appointment-status.js';
 
 describe('appointment status machine', () => {
   const legal: Array<[AppointmentStatus, AppointmentStatus]> = [

@@ -23,7 +23,7 @@ computer enforces.
 | **M0 — rails** | ✅ Nest 12 on the Node adapter, config validation, structured logging, liveness/readiness, Docker Compose, CI, Vitest |
 | **M1 — schema and the invariant** | ✅ Migrations, three exclusion constraints, seed data, 11 integration tests proving the invariant |
 | **M2 — pure domain layer** | ✅ interval algebra, opening hours and DST, qualification, status machine, booking policy — 102 tests in ~200ms |
-| M3 — booking write path | ⬜ candidate resolution, `SAVEPOINT` retry, idempotency, problem+json |
+| **M3 — booking write path** | ✅ candidate resolution, assignment strategy, `SAVEPOINT` retry, idempotency, problem+json |
 | M4 — availability and lifecycle | ⬜ advisory reads, reschedule, cancel |
 | M5 — observability, OpenAPI, harness, video | ⬜ |
 
@@ -172,6 +172,39 @@ The suite was checked against a deliberate regression: changing `overlaps()` fro
 `<` to `<=` — the classic half-open mistake, which would reject every back-to-back
 booking in the workshop — turns three tests red, one of them the property test.
 A green suite here means something.
+
+## The API so far
+
+```
+POST /api/v1/appointments        Idempotency-Key required
+GET  /api/v1/appointments/{id}
+GET  /healthz   /readyz          outside the prefix, for orchestrator probes
+```
+
+Worked examples, including every failure shape, are in
+[`requests.http`](requests.http).
+
+A booking request names a **vehicle, a service type, a dealership and a time** —
+exactly what the scenario asks for, and deliberately not a technician or a bay.
+The system assigns those, least-loaded first, so one technician does not absorb
+every job while another idles. `preferredTechnicianId` reorders the candidates and
+never makes an unqualified or busy one eligible.
+
+Failures are RFC 9457 problem+json with a stable `type` slug, because a booking
+client has to tell these apart without reading English:
+
+| `type` | Status | Means |
+|---|---|---|
+| `no-skilled-technician` · `no-capable-bay` | 422 | This dealership can never do this job. Stop asking. |
+| `no-qualified-technician` · `no-bay-available` | 409 | It could, but not then. Try another slot. |
+| `slot-unavailable` | 409 | Someone booked it between the read and the write. |
+| `vehicle-already-booked` | 409 | That car is on another ramp at that time. |
+| `outside-opening-hours` · `lead-time-violation` | 422 | The calendar says no. |
+| `idempotency-key-reused` | 422 | That key was used for a different request. |
+
+The split that matters is 422 against 409: one is permanent, the other is worth
+retrying. A client that cannot tell them apart either gives up too early or
+retries forever.
 
 ## Technology choices
 

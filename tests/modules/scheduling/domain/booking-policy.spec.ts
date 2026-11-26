@@ -7,9 +7,9 @@ import {
   blockingSlotFor,
   serviceSlotFor,
   type BookingPolicy,
-} from './booking-policy.js';
-import { TimeSlot } from './time-slot.js';
-import { instantAt } from './zone.js';
+} from '@modules/scheduling/domain/booking-policy.js';
+import { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
+import { instantAt } from '@modules/scheduling/domain/zone.js';
 
 const LONDON = 'Europe/London';
 
