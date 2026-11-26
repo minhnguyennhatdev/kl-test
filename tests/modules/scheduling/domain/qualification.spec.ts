@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { holdsAll, isCapable, isQualified, missingFrom } from '@modules/scheduling/domain/qualification.js';
+import {
+  holdsAll,
+  isCapable,
+  isQualified,
+  missingFrom,
+} from '@modules/scheduling/domain/qualification.js';
 
 describe('qualification matching', () => {
   const evBatteryCheck = {
@@ -39,7 +44,8 @@ describe('qualification matching', () => {
   });
 
   it('does not care about extra skills the technician happens to hold', () => {
-    expect(isQualified({ skills: ['EV_HV', 'MOT', 'BODYWORK'] }, { requiredSkills: ['EV_HV'] }))
-      .toBe(true);
+    expect(
+      isQualified({ skills: ['EV_HV', 'MOT', 'BODYWORK'] }, { requiredSkills: ['EV_HV'] }),
+    ).toBe(true);
   });
 });

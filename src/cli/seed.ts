@@ -101,7 +101,13 @@ try {
     ['MOT', 'MOT test', 45, ['MOT'], ['LIFT']],
     ['DIAGNOSTIC', 'Diagnostic investigation', 90, ['DIAGNOSTICS'], ['LIFT']],
     ['WHEEL_ALIGNMENT', 'Four-wheel alignment', 60, ['ALIGNMENT'], ['ALIGNMENT_RIG']],
-    ['EV_BATTERY_HEALTH', 'EV battery health check', 120, ['EV_HV'], ['EV_CHARGER', 'HV_SAFE_ZONE']],
+    [
+      'EV_BATTERY_HEALTH',
+      'EV battery health check',
+      120,
+      ['EV_HV'],
+      ['EV_CHARGER', 'HV_SAFE_ZONE'],
+    ],
   ];
   for (const [code, name, duration, skills, capabilities] of serviceTypes) {
     await client.query(
@@ -146,10 +152,9 @@ try {
   // Built from dealership-local wall-clock times so a DST change shifts the UTC
   // instants rather than the technician's working day.
   const techIds = Object.values(ID.techs);
-  await client.query(
-    'DELETE FROM technician_shift WHERE technician_id = ANY($1::uuid[])',
-    [techIds],
-  );
+  await client.query('DELETE FROM technician_shift WHERE technician_id = ANY($1::uuid[])', [
+    techIds,
+  ]);
   const today = DateTime.now().setZone(TZ).startOf('day');
   let shiftCount = 0;
   for (let offset = 0; offset < SHIFT_HORIZON_DAYS; offset += 1) {
@@ -161,10 +166,10 @@ try {
     for (const technicianId of techIds) {
       // Only Liam and Priya cover Saturdays.
       if (saturday && technicianId !== ID.techs.liam && technicianId !== ID.techs.priya) continue;
-      await client.query(
-        'INSERT INTO technician_shift (technician_id, slot) VALUES ($1, $2)',
-        [technicianId, halfOpenRange(opens.toJSDate(), closes.toJSDate())],
-      );
+      await client.query('INSERT INTO technician_shift (technician_id, slot) VALUES ($1, $2)', [
+        technicianId,
+        halfOpenRange(opens.toJSDate(), closes.toJSDate()),
+      ]);
       shiftCount += 1;
     }
   }

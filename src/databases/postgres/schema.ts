@@ -12,7 +12,6 @@ type Timestamp = ColumnType<Date, Date | string, Date | string>;
  */
 type TsTzRange = ColumnType<string, string, string>;
 
-
 export interface DealershipTable {
   id: Generated<string>;
   name: string;

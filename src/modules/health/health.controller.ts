@@ -21,9 +21,6 @@ export class HealthController {
   @Get(ROUTER.HEALTH.READINESS)
   @HealthCheck()
   ready() {
-    return this.health.check([
-      () => this.database.connection(),
-      () => this.database.migrations(),
-    ]);
+    return this.health.check([() => this.database.connection(), () => this.database.migrations()]);
   }
 }

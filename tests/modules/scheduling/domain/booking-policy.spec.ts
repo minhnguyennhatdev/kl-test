@@ -57,15 +57,15 @@ describe('assertWithinBookingWindow', () => {
   });
 
   it('C6 · refuses a start in the past', () => {
-    expect(() =>
-      assertWithinBookingWindow(new Date('2026-03-03T07:59:00Z'), now, policy),
-    ).toThrow(expect.objectContaining({ code: 'start-in-the-past' }));
+    expect(() => assertWithinBookingWindow(new Date('2026-03-03T07:59:00Z'), now, policy)).toThrow(
+      expect.objectContaining({ code: 'start-in-the-past' }),
+    );
   });
 
   it('C7 · refuses a start inside the lead time', () => {
-    expect(() =>
-      assertWithinBookingWindow(new Date('2026-03-03T09:59:00Z'), now, policy),
-    ).toThrow(expect.objectContaining({ code: 'lead-time-violation' }));
+    expect(() => assertWithinBookingWindow(new Date('2026-03-03T09:59:00Z'), now, policy)).toThrow(
+      expect.objectContaining({ code: 'lead-time-violation' }),
+    );
   });
 
   it('C7 · accepts a start exactly at the lead-time boundary', () => {
@@ -75,9 +75,9 @@ describe('assertWithinBookingWindow', () => {
   });
 
   it('C7 · refuses a start beyond the booking horizon', () => {
-    expect(() =>
-      assertWithinBookingWindow(new Date('2026-06-02T09:00:00Z'), now, policy),
-    ).toThrow(expect.objectContaining({ code: 'beyond-booking-horizon' }));
+    expect(() => assertWithinBookingWindow(new Date('2026-06-02T09:00:00Z'), now, policy)).toThrow(
+      expect.objectContaining({ code: 'beyond-booking-horizon' }),
+    );
   });
 
   it('reports the lead time it measured, so the error can be acted on', () => {

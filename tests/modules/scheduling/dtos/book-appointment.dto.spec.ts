@@ -52,7 +52,11 @@ describe('bookAppointmentSchema', () => {
   });
 
   it('strips anything the caller invented', () => {
-    const result = bookAppointmentSchema.parse({ ...valid, technicianId: 'pick-dave', admin: true });
+    const result = bookAppointmentSchema.parse({
+      ...valid,
+      technicianId: 'pick-dave',
+      admin: true,
+    });
 
     expect(result).not.toHaveProperty('technicianId');
     expect(result).not.toHaveProperty('admin');

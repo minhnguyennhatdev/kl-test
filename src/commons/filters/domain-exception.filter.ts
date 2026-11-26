@@ -64,7 +64,7 @@ export class DomainExceptionFilter implements ExceptionFilter {
       const detail =
         typeof body === 'string'
           ? body
-          : ((body as Record<string, unknown>)?.message as string) ?? exception.message;
+          : (((body as Record<string, unknown>)?.message as string) ?? exception.message);
       return {
         type: slugify(HttpStatus[status] ?? 'error'),
         title: titleFor(slugify(HttpStatus[status] ?? 'error')),

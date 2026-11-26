@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  candidatePairs,
-  orderCandidates,
-} from '@modules/scheduling/domain/assignment-strategy.js';
+import { candidatePairs, orderCandidates } from '@modules/scheduling/domain/assignment-strategy.js';
 
 const candidate = (id: string, loadCount: number) => ({ id, loadCount });
 
@@ -45,10 +42,7 @@ describe('orderCandidates', () => {
   });
 
   it('leaves the order alone under FIRST_FIT', () => {
-    const ordered = orderCandidates(
-      [candidate('b', 9), candidate('a', 0)],
-      'FIRST_FIT',
-    );
+    const ordered = orderCandidates([candidate('b', 9), candidate('a', 0)], 'FIRST_FIT');
 
     expect(ordered.map((c) => c.id)).toEqual(['b', 'a']);
   });
