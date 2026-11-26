@@ -1,7 +1,5 @@
 # Unified Service Scheduler
 
-[![CI](https://github.com/minh-nguyen-covergo/keyloop-service-scheduler/actions/workflows/ci.yml/badge.svg)](https://github.com/minh-nguyen-covergo/keyloop-service-scheduler/actions/workflows/ci.yml)
-
 Keyloop technical assessment — **Scenario A (Ownership domain)**, backend implementation.
 
 A dealership service department books appointments against two scarce resources at
@@ -29,7 +27,11 @@ concurrency proof.
 
 **227 tests**, all passing: 159 unit and property tests in about 400ms with no
 Docker, and 68 integration and concurrency tests against a real PostgreSQL.
-Lint and `tsc --noEmit` are clean. CI runs all four on every push.
+Lint and `tsc --noEmit` are clean.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs all four on every
+push and pull request, in that order, on the Node version in `.nvmrc`; the
+integration job brings up its own PostgreSQL through Testcontainers rather than
+a service container, so it is the same database the suite uses locally.
 
 Not built, and said so rather than left to be found: [Known
 limitations](#known-limitations). The design document is
