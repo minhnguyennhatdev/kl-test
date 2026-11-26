@@ -1,0 +1,66 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: keyloop
+      POSTGRES_PASSWORD: keyloop
+      POSTGRES_DB: keyloop
+    ports:
+      # 5433 by default: a PostgreSQL installed on the host usually owns 5432,
+      # and localhost would resolve to that one instead of this container.
+      - '${POSTGRES_HOST_PORT:-5433}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U keyloop -d keyloop']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-shot. The application deliberately does NOT migrate itself: /readyz
+  # reports pending migrations, which is only meaningful if a replica cannot
+  # silently fix them on the way up.
+  migrate:
+    build: .
+    command: ['node', 'dist/cli/migrate']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://keyloop:keyloop@postgres:5432/keyloop
+    restart: 'no'
+
+  seed:
+    build: .
+    command: ['node', 'dist/cli/seed']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://keyloop:keyloop@postgres:5432/keyloop
+    restart: 'no'
+
+  api:
+    build: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://keyloop:keyloop@postgres:5432/keyloop
+    ports:
+      - '${API_HOST_PORT:-3000}:3000'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
