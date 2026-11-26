@@ -124,3 +124,115 @@ x-dealership-id: 99999999-9999-9999-9999-999999999999
 ### Read one back. Replace the id with one from a 201 above.
 GET {{host}}/api/v1/appointments/00000000-0000-0000-0000-000000000000
 x-dealership-id: {{dealership}}
+
+
+###############################################################################
+### M4 — the read path and the lifecycle
+###############################################################################
+
+### Browse availability. Advisory: this may be stale by the time you book it.
+### Starts are anchored to the workshop's opening time, not to your clock, and
+### each slot says how much capacity is left rather than just "free".
+GET {{host}}/api/v1/dealerships/{{dealership}}/availability?serviceTypeCode=INTERIM_SERVICE&from=2026-11-30T00:00:00Z&to=2026-11-30T23:59:00Z
+x-dealership-id: {{dealership}}
+
+### A specialist job sees a different diary: one EV technician, one EV bay.
+GET {{host}}/api/v1/dealerships/{{dealership}}/availability?serviceTypeCode=EV_BATTERY_HEALTH&from=2026-11-30T00:00:00Z&to=2026-11-30T23:59:00Z
+x-dealership-id: {{dealership}}
+
+### Finer granularity, bounded so nobody can ask for one-minute steps.
+GET {{host}}/api/v1/dealerships/{{dealership}}/availability?serviceTypeCode=MOT&from=2026-11-30T08:00:00Z&to=2026-11-30T12:00:00Z&granularityMinutes=15
+x-dealership-id: {{dealership}}
+
+### A window wider than policy allows. 422 — ask for a fortnight, not a year.
+GET {{host}}/api/v1/dealerships/{{dealership}}/availability?serviceTypeCode=INTERIM_SERVICE&from=2026-11-30T00:00:00Z&to=2027-06-01T00:00:00Z
+x-dealership-id: {{dealership}}
+
+### Reading another dealership's diary. 403.
+GET {{host}}/api/v1/dealerships/{{dealership}}/availability?serviceTypeCode=INTERIM_SERVICE&from=2026-11-30T00:00:00Z&to=2026-11-30T23:59:00Z
+x-dealership-id: 99999999-9999-9999-9999-999999999999
+
+### Take the one EV slot. Aisha is the only EV-qualified technician and Bay 4 the
+### only EV bay, so this single booking exhausts the pool.
+POST {{host}}/api/v1/appointments
+content-type: application/json
+idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0010
+x-dealership-id: {{dealership}}
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "KMHC851HFNU000003",
+  "serviceTypeCode": "EV_BATTERY_HEALTH",
+  "desiredStart": "2026-11-30T10:00:00Z"
+}
+
+### The next EV request for that time. 409 no-qualified-technician, carrying the
+### three nearest bookable starts — note 08:00-10:00 is offered, because adjacent
+### is not overlapping.
+POST {{host}}/api/v1/appointments
+content-type: application/json
+idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0011
+x-dealership-id: {{dealership}}
+
+{
+  "dealershipId": "{{dealership}}",
+  "vin": "WVWZZZ1KZAW000001",
+  "serviceTypeCode": "EV_BATTERY_HEALTH",
+  "desiredStart": "2026-11-30T10:00:00Z"
+}
+
+### The workshop's day. Filterable by window, status, technician and VIN.
+GET {{host}}/api/v1/appointments?from=2026-11-30T00:00:00Z&to=2026-12-01T00:00:00Z
+x-dealership-id: {{dealership}}
+
+### Everything on Dave's list.
+GET {{host}}/api/v1/appointments?technicianId={{dave}}&status=CONFIRMED
+x-dealership-id: {{dealership}}
+
+### Reschedule. Replace the id with one from a 201 above.
+### The appointment keeps its id, and the technician and bay are reassigned from
+### scratch — the original pair may be busy at the new time.
+PATCH {{host}}/api/v1/appointments/00000000-0000-0000-0000-000000000000
+content-type: application/json
+x-dealership-id: {{dealership}}
+
+{
+  "desiredStart": "2026-11-30T14:00:00Z"
+}
+
+### Nudge it half an hour. This overlaps the slot it is vacating and still
+### succeeds: Postgres checks an exclusion constraint against OTHER rows.
+PATCH {{host}}/api/v1/appointments/00000000-0000-0000-0000-000000000000
+content-type: application/json
+x-dealership-id: {{dealership}}
+
+{
+  "desiredStart": "2026-11-30T14:30:00Z"
+}
+
+### Cancel. 200, and the slot is rebookable the moment this commits.
+POST {{host}}/api/v1/appointments/00000000-0000-0000-0000-000000000000/cancellation
+content-type: application/json
+x-dealership-id: {{dealership}}
+
+{
+  "reason": "customer rang to cancel"
+}
+
+### Cancel again. Also 200, with the same body: cancelling asks for a state, not
+### a transition, so a client retry must not be punished with a 409.
+POST {{host}}/api/v1/appointments/00000000-0000-0000-0000-000000000000/cancellation
+content-type: application/json
+x-dealership-id: {{dealership}}
+
+{}
+
+### Moving someone else's appointment. 404 — the same answer as "no such thing",
+### because confirming it exists would already leak.
+PATCH {{host}}/api/v1/appointments/00000000-0000-0000-0000-000000000000
+content-type: application/json
+x-dealership-id: 99999999-9999-9999-9999-999999999999
+
+{
+  "desiredStart": "2026-11-30T14:00:00Z"
+}

@@ -18,12 +18,16 @@ export interface LocalTime {
 export function parseLocalTime(value: string): LocalTime {
   const match = LOCAL_TIME.exec(value.trim());
   if (!match) {
-    throw new DomainError('invalid-time-slot', `Not a local time: ${value}`, { value });
+    throw new DomainError('invalid-time-slot', `Not a local time: ${value}`, {
+      value,
+    });
   }
   const hour = Number(match[1]);
   const minute = Number(match[2]);
   if (hour > 24 || minute > 59 || (hour === 24 && minute !== 0)) {
-    throw new DomainError('invalid-time-slot', `Not a local time: ${value}`, { value });
+    throw new DomainError('invalid-time-slot', `Not a local time: ${value}`, {
+      value,
+    });
   }
   return { hour, minute };
 }
@@ -53,7 +57,12 @@ export function instantAt(isoDate: string, time: LocalTime, timezone: string): D
   const resolved =
     time.hour === 24
       ? day.plus({ days: 1 }).startOf('day')
-      : day.set({ hour: time.hour, minute: time.minute, second: 0, millisecond: 0 });
+      : day.set({
+          hour: time.hour,
+          minute: time.minute,
+          second: 0,
+          millisecond: 0,
+        });
   return resolved.toJSDate();
 }
 
@@ -63,4 +72,27 @@ export function isoWeekdayOf(isoDate: string, timezone: string): number {
     throw new DomainError('invalid-time-slot', `Not a valid local date: ${isoDate}`, { isoDate });
   }
   return day.weekday; // 1 = Monday … 7 = Sunday
+}
+
+/**
+ * Every dealership-local calendar date the window touches, ascending. The upper
+ * bound is exclusive, so a window ending exactly at local midnight does not drag
+ * in the following day.
+ */
+export function localDatesBetween(start: Date, end: Date, timezone: string): string[] {
+  if (end.getTime() <= start.getTime()) return [];
+
+  const first = DateTime.fromJSDate(start, { zone: timezone }).startOf('day');
+  if (!first.isValid) {
+    throw new DomainError('invalid-time-slot', `Unknown time zone: ${timezone}`, { timezone });
+  }
+  const last = DateTime.fromJSDate(new Date(end.getTime() - 1), {
+    zone: timezone,
+  }).startOf('day');
+
+  const dates: string[] = [];
+  for (let cursor = first; cursor <= last; cursor = cursor.plus({ days: 1 })) {
+    dates.push(cursor.toISODate() as string);
+  }
+  return dates;
 }

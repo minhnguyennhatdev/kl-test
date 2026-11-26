@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { FixedClockImplement } from '@commons/modules/clock/implements/fixed-clock.implement.js';
 import { halfOpenRange } from '@databases/postgres/range.js';
-import { AppointmentRepositoryImplement } from '@modules/scheduling/implements/appointment-repository.implement.js';
-import { BookingServiceImplement } from '@modules/scheduling/implements/booking-service.implement.js';
+import type { AppointmentRepositoryImplement } from '@modules/scheduling/implements/appointment-repository.implement.js';
+import type { BookingServiceImplement } from '@modules/scheduling/implements/booking-service.implement.js';
 import type { BookAppointmentCommand } from '@modules/scheduling/scheduling.interface.js';
 import {
   NOW,
@@ -14,6 +13,7 @@ import {
   occupy,
 } from '@tests/support/scheduling-fixtures.js';
 import { type TestDatabase, startTestDatabase, truncateBookings } from '@tests/support/postgres.js';
+import { schedulingServices } from '@tests/support/scheduling-services.js';
 
 /**
  * M3 — the booking write path, against a real PostgreSQL.
@@ -31,8 +31,7 @@ describe('booking a service appointment', () => {
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    repository = new AppointmentRepositoryImplement(db.db);
-    service = new BookingServiceImplement(repository, new FixedClockImplement(NOW));
+    ({ repository, booking: service } = schedulingServices(db.db, NOW));
   });
 
   afterAll(async () => {
@@ -90,9 +89,10 @@ describe('booking a service appointment', () => {
         'SELECT event_type FROM appointment_event WHERE appointment_id = $1',
         [appointment.id],
       );
-      const outbox = await db.pool.query<{ topic: string; payload: { appointmentId: string } }>(
-        'SELECT topic, payload FROM outbox',
-      );
+      const outbox = await db.pool.query<{
+        topic: string;
+        payload: { appointmentId: string };
+      }>('SELECT topic, payload FROM outbox');
 
       expect(events.rows.map((row) => row.event_type)).toEqual(['APPOINTMENT_CONFIRMED']);
       expect(outbox.rows).toHaveLength(1);
@@ -239,7 +239,12 @@ describe('booking a service appointment', () => {
       await service.book(command({ desiredStart: at('09:00') }));
 
       await expect(
-        service.book(command({ serviceTypeCode: 'EV_BATTERY_HEALTH', desiredStart: at('09:30') })),
+        service.book(
+          command({
+            serviceTypeCode: 'EV_BATTERY_HEALTH',
+            desiredStart: at('09:30'),
+          }),
+        ),
       ).rejects.toMatchObject({ code: 'vehicle-already-booked' });
 
       expect(await countAppointments()).toBe(1);

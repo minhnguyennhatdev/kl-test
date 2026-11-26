@@ -6,6 +6,7 @@
 export const DOMAIN_ERROR = {
   // shape of the request
   INVALID_TIME_SLOT: 'invalid-time-slot',
+  AVAILABILITY_WINDOW_TOO_WIDE: 'availability-window-too-wide',
 
   // when
   START_IN_THE_PAST: 'start-in-the-past',
@@ -52,6 +53,7 @@ export type DomainErrorCode = (typeof DOMAIN_ERROR)[keyof typeof DOMAIN_ERROR];
  */
 export const DOMAIN_ERROR_STATUS: Readonly<Record<DomainErrorCode, number>> = {
   [DOMAIN_ERROR.INVALID_TIME_SLOT]: 422,
+  [DOMAIN_ERROR.AVAILABILITY_WINDOW_TOO_WIDE]: 422,
 
   [DOMAIN_ERROR.START_IN_THE_PAST]: 422,
   [DOMAIN_ERROR.LEAD_TIME_VIOLATION]: 422,

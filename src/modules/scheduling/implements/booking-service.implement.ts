@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { DOMAIN_ERROR } from '@commons/constants/exception.js';
-import { DomainError } from '@commons/exceptions/domain.exception.js';
+import { type DomainErrorCode, DOMAIN_ERROR } from '@commons/constants/exception.js';
+import { DomainError, isDomainError } from '@commons/exceptions/domain.exception.js';
 import { IClock } from '@commons/modules/clock/clock.interface.js';
 import { config } from '@configs/configuration.js';
 import { halfOpenRange } from '@databases/postgres/range.js';
+import { assertTransition } from '@modules/scheduling/domain/appointment-status.js';
 import {
+  type CandidatePair,
   candidatePairs,
   orderCandidates,
 } from '@modules/scheduling/domain/assignment-strategy.js';
@@ -17,22 +19,45 @@ import {
   serviceSlotFor,
 } from '@modules/scheduling/domain/booking-policy.js';
 import { assertWithinOpeningHours } from '@modules/scheduling/domain/opening-hours.js';
+import type { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
 import { instantAt, localDateOf } from '@modules/scheduling/domain/zone.js';
 import type { AppointmentView } from '@modules/scheduling/dtos/appointment.dto.js';
+import type { ListAppointmentsDto } from '@modules/scheduling/dtos/list-appointments.dto.js';
 import {
   type BookAppointmentCommand,
   type BookingResult,
+  type CancelAppointmentCommand,
+  type CandidatePools,
   IAppointmentRepository,
+  IAvailabilityService,
   type IBookingService,
+  type RescheduleAppointmentCommand,
+  type RescheduleResult,
+  type ServiceContext,
 } from '@modules/scheduling/scheduling.interface.js';
+
+/**
+ * Failures worth answering with alternatives: the dealership could do this job,
+ * just not then. A vehicle clash is deliberately absent — availability knows
+ * about technicians and bays, not about where that car already is, so any slot
+ * it suggested could fail for exactly the same reason.
+ */
+const WORTH_SUGGESTING: ReadonlySet<DomainErrorCode> = new Set([
+  DOMAIN_ERROR.NO_QUALIFIED_TECHNICIAN,
+  DOMAIN_ERROR.NO_BAY_AVAILABLE,
+  DOMAIN_ERROR.SLOT_UNAVAILABLE,
+]);
 
 @Injectable()
 export class BookingServiceImplement implements IBookingService {
   private readonly logger = new Logger(BookingServiceImplement.name);
 
   constructor(
-    @Inject(IAppointmentRepository) private readonly repository: IAppointmentRepository,
+    @Inject(IAppointmentRepository)
+    private readonly repository: IAppointmentRepository,
     @Inject(IClock) private readonly clock: IClock,
+    @Inject(IAvailabilityService)
+    private readonly availability: IAvailabilityService,
   ) {}
 
   /**
@@ -42,7 +67,13 @@ export class BookingServiceImplement implements IBookingService {
    * exclusion constraints when the row goes in, not here.
    */
   async book(command: BookAppointmentCommand): Promise<BookingResult> {
-    this.assertDealershipScope(command);
+    if (command.principalDealershipId && command.principalDealershipId !== command.dealershipId) {
+      throw new DomainError(
+        DOMAIN_ERROR.DEALERSHIP_SCOPE_VIOLATION,
+        'You cannot book into another dealership',
+        { requested: command.dealershipId },
+      );
+    }
 
     const context = await this.repository.loadContext({
       dealershipId: command.dealershipId,
@@ -50,74 +81,143 @@ export class BookingServiceImplement implements IBookingService {
       serviceTypeCode: command.serviceTypeCode,
     });
 
-    const timezone = context.dealership.timezone;
-    const policy: BookingPolicy = {
-      minLeadMinutes: config.BOOKING.MIN_LEAD_MINUTES,
-      horizonDays: config.BOOKING.HORIZON_DAYS,
-      turnaroundBufferMinutes: context.dealership.turnaroundBufferMinutes,
-    };
+    return this.suggestingAlternatives(context, command.desiredStart, async () => {
+      const plan = await this.planSlot({
+        context,
+        desiredStart: command.desiredStart,
+        preferredTechnicianId: command.preferredTechnicianId,
+      });
 
-    assertWithinBookingWindow(command.desiredStart, this.clock.now(), policy);
+      const outcome = await this.repository.createAppointment({
+        idempotencyKey: command.idempotencyKey,
+        requestFingerprint: fingerprintOf(command),
+        pairs: plan.pairs,
+        dealershipId: command.dealershipId,
+        customerId: context.customer.id,
+        vehicleId: context.vehicle.id,
+        serviceTypeId: context.serviceType.id,
+        serviceStartsAt: plan.serviceSlot.start,
+        serviceEndsAt: plan.serviceSlot.end,
+        blockingRange: halfOpenRange(plan.blockingSlot.start, plan.blockingSlot.end),
+        notes: command.notes,
+      });
 
-    const serviceSlot = serviceSlotFor(command.desiredStart, context.serviceType.durationMinutes);
-    const blockingSlot = blockingSlotFor(serviceSlot, policy);
+      switch (outcome.kind) {
+        case 'created':
+          this.logger.log(
+            `Booked ${outcome.appointment.id} for ${context.serviceType.code} at ${plan.serviceSlot.start.toISOString()}`,
+          );
+          return { appointment: outcome.appointment, replayed: false };
 
-    assertSingleCalendarDay(serviceSlot, timezone);
-    // Opening hours govern the service the customer is told about. The turnaround
-    // buffer is workshop time, and it is the technician's shift that has to cover
-    // it — which the candidate query checks against the blocking range.
-    assertWithinOpeningHours(serviceSlot, context.schedule);
+        case 'replayed':
+          return { appointment: outcome.body, replayed: true };
 
-    const candidates = await this.repository.findCandidates({
-      dealershipId: command.dealershipId,
-      blockingRange: halfOpenRange(blockingSlot.start, blockingSlot.end),
-      dayRange: this.localDayRange(serviceSlot.start, timezone),
-      requiredSkills: context.serviceType.requiredSkills,
-      requiredCapabilities: context.serviceType.requiredCapabilities,
+        case 'exhausted':
+          // Every candidate pair lost a race between the read and the write. The
+          // database, not this service, decided that.
+          throw new DomainError(
+            DOMAIN_ERROR.SLOT_UNAVAILABLE,
+            'That slot was taken while the booking was being made',
+            { desiredStart: command.desiredStart.toISOString() },
+          );
+      }
     });
+  }
 
-    this.assertSomethingCouldWork(candidates, context.serviceType);
+  /**
+   * D2. The appointment keeps its identity and is reassigned from scratch, in one
+   * transaction. Its own slot is excluded from the candidate search, because the
+   * database excludes it too: an appointment never conflicts with the time it is
+   * vacating.
+   */
+  async reschedule(command: RescheduleAppointmentCommand): Promise<RescheduleResult> {
+    const dealershipId = this.requireDealership(command.principalDealershipId);
+    const loaded = await this.repository.loadAppointment(dealershipId, command.appointmentId);
 
-    const technicians = orderCandidates(
-      candidates.technicians.available,
-      'LEAST_LOADED',
-      command.preferredTechnicianId,
-    );
-    const bays = orderCandidates(candidates.bays.available, 'LEAST_LOADED');
+    if (!loaded) {
+      throw new DomainError(DOMAIN_ERROR.APPOINTMENT_NOT_FOUND, 'No such appointment', {
+        appointmentId: command.appointmentId,
+      });
+    }
 
-    const outcome = await this.repository.createAppointment({
-      idempotencyKey: command.idempotencyKey,
-      requestFingerprint: fingerprintOf(command),
-      pairs: candidatePairs(technicians, bays),
-      dealershipId: command.dealershipId,
-      customerId: context.customer.id,
-      vehicleId: context.vehicle.id,
-      serviceTypeId: context.serviceType.id,
-      serviceStartsAt: serviceSlot.start,
-      serviceEndsAt: serviceSlot.end,
-      blockingRange: halfOpenRange(blockingSlot.start, blockingSlot.end),
-      notes: command.notes,
-    });
+    const { record, context } = loaded;
+    if (record.status !== 'CONFIRMED') {
+      throw new DomainError(
+        DOMAIN_ERROR.ILLEGAL_STATUS_TRANSITION,
+        `A ${record.status} appointment cannot be moved`,
+        { appointmentId: record.id, status: record.status },
+      );
+    }
 
-    switch (outcome.kind) {
-      case 'created':
-        this.logger.log(
-          `Booked ${outcome.appointment.id} for ${context.serviceType.code} at ${serviceSlot.start.toISOString()}`,
-        );
-        return { appointment: outcome.appointment, replayed: false };
+    return this.suggestingAlternatives(context, command.desiredStart, async () => {
+      const plan = await this.planSlot({
+        context,
+        desiredStart: command.desiredStart,
+        preferredTechnicianId: command.preferredTechnicianId,
+        excludeAppointmentId: record.id,
+      });
 
-      case 'replayed':
-        return { appointment: outcome.body, replayed: true };
+      const outcome = await this.repository.reschedule({
+        appointmentId: record.id,
+        dealershipId,
+        vehicleId: record.vehicleId,
+        pairs: plan.pairs,
+        serviceStartsAt: plan.serviceSlot.start,
+        serviceEndsAt: plan.serviceSlot.end,
+        blockingRange: halfOpenRange(plan.blockingSlot.start, plan.blockingSlot.end),
+        notes: command.notes,
+        movedFrom: {
+          serviceStartsAt: record.serviceStartsAt,
+          serviceEndsAt: record.serviceEndsAt,
+        },
+      });
 
-      case 'exhausted':
-        // Every candidate pair lost a race between the read and the write. The
-        // database, not this service, decided that.
+      if (outcome.kind === 'exhausted') {
         throw new DomainError(
           DOMAIN_ERROR.SLOT_UNAVAILABLE,
-          'That slot was taken while the booking was being made',
+          'That slot was taken while the appointment was being moved',
           { desiredStart: command.desiredStart.toISOString() },
         );
+      }
+
+      return {
+        appointment: outcome.appointment,
+        movedFrom: {
+          serviceStartsAt: record.serviceStartsAt.toISOString(),
+          serviceEndsAt: record.serviceEndsAt.toISOString(),
+        },
+      };
+    });
+  }
+
+  /**
+   * D1. ASM-15: cancellation is free and immediate, and the slot is rebookable
+   * the moment this commits — the exclusion constraints simply stop seeing a
+   * CANCELLED row.
+   */
+  async cancel(command: CancelAppointmentCommand): Promise<AppointmentView> {
+    const dealershipId = this.requireDealership(command.principalDealershipId);
+    const loaded = await this.repository.loadAppointment(dealershipId, command.appointmentId);
+
+    if (!loaded) {
+      throw new DomainError(DOMAIN_ERROR.APPOINTMENT_NOT_FOUND, 'No such appointment', {
+        appointmentId: command.appointmentId,
+      });
     }
+
+    // Cancelling asks for a state, not a transition, so a client retrying a
+    // cancellation it already made gets the same answer rather than a 409.
+    if (loaded.record.status === 'CANCELLED') {
+      return this.findById(dealershipId, command.appointmentId);
+    }
+
+    assertTransition(loaded.record.status, 'CANCELLED');
+
+    return this.repository.cancel({
+      appointmentId: command.appointmentId,
+      dealershipId,
+      reason: command.reason,
+    });
   }
 
   async findById(dealershipId: string, appointmentId: string): Promise<AppointmentView> {
@@ -130,14 +230,117 @@ export class BookingServiceImplement implements IBookingService {
     return appointment;
   }
 
-  private assertDealershipScope(command: BookAppointmentCommand): void {
-    if (command.principalDealershipId && command.principalDealershipId !== command.dealershipId) {
+  async list(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentView[]> {
+    return this.repository.listViews(dealershipId, filter);
+  }
+
+  /** Policy, calendar and candidate resolution — identical for a booking and a move. */
+  private async planSlot(input: {
+    context: ServiceContext;
+    desiredStart: Date;
+    preferredTechnicianId?: string;
+    excludeAppointmentId?: string;
+  }): Promise<{
+    serviceSlot: TimeSlot;
+    blockingSlot: TimeSlot;
+    pairs: CandidatePair[];
+  }> {
+    const { context } = input;
+    const timezone = context.dealership.timezone;
+    const policy: BookingPolicy = {
+      minLeadMinutes: config.BOOKING.MIN_LEAD_MINUTES,
+      horizonDays: config.BOOKING.HORIZON_DAYS,
+      turnaroundBufferMinutes: context.dealership.turnaroundBufferMinutes,
+    };
+
+    assertWithinBookingWindow(input.desiredStart, this.clock.now(), policy);
+
+    const serviceSlot = serviceSlotFor(input.desiredStart, context.serviceType.durationMinutes);
+    const blockingSlot = blockingSlotFor(serviceSlot, policy);
+
+    assertSingleCalendarDay(serviceSlot, timezone);
+    // Opening hours govern the service the customer is told about. The turnaround
+    // buffer is workshop time, and it is the technician's shift that has to cover
+    // it — which the candidate query checks against the blocking range.
+    assertWithinOpeningHours(serviceSlot, context.schedule);
+
+    const candidates = await this.repository.findCandidates({
+      dealershipId: context.dealership.id,
+      blockingRange: halfOpenRange(blockingSlot.start, blockingSlot.end),
+      dayRange: this.localDayRange(serviceSlot.start, timezone),
+      requiredSkills: context.serviceType.requiredSkills,
+      requiredCapabilities: context.serviceType.requiredCapabilities,
+      excludeAppointmentId: input.excludeAppointmentId,
+    });
+
+    this.assertSomethingCouldWork(candidates, context.serviceType);
+
+    const technicians = orderCandidates(
+      candidates.technicians.available,
+      'LEAST_LOADED',
+      input.preferredTechnicianId,
+    );
+    const bays = orderCandidates(candidates.bays.available, 'LEAST_LOADED');
+
+    return {
+      serviceSlot,
+      blockingSlot,
+      pairs: candidatePairs(technicians, bays, config.BOOKING.MAX_CANDIDATE_PAIRS),
+    };
+  }
+
+  /**
+   * ASM-3. A 409 that only says "no" makes the caller guess; one that carries the
+   * nearest bookable starts lets a service advisor offer them while the customer
+   * is still on the phone. The lookup only runs on the failure path, and if it
+   * fails the original answer is returned untouched — a missing suggestion must
+   * never replace the reason.
+   */
+  private async suggestingAlternatives<T>(
+    context: ServiceContext,
+    desiredStart: Date,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (!isDomainError(error) || !WORTH_SUGGESTING.has(error.code)) throw error;
+      throw await this.withAlternatives(error, context, desiredStart);
+    }
+  }
+
+  private async withAlternatives(
+    error: DomainError,
+    context: ServiceContext,
+    desiredStart: Date,
+  ): Promise<DomainError> {
+    try {
+      const alternatives = await this.availability.nearest({
+        dealershipId: context.dealership.id,
+        serviceTypeCode: context.serviceType.code,
+        around: desiredStart,
+        count: config.AVAILABILITY.ALTERNATIVES,
+      });
+      if (alternatives.length === 0) return error;
+      return new DomainError(error.code, error.message, {
+        ...error.detail,
+        alternatives,
+      });
+    } catch (lookupFailure) {
+      this.logger.warn(`Could not suggest alternatives: ${String(lookupFailure)}`);
+      return error;
+    }
+  }
+
+  private requireDealership(principalDealershipId?: string): string {
+    const dealershipId = principalDealershipId?.trim();
+    if (!dealershipId) {
       throw new DomainError(
         DOMAIN_ERROR.DEALERSHIP_SCOPE_VIOLATION,
-        'You cannot book into another dealership',
-        { requested: command.dealershipId },
+        'An x-dealership-id header is required',
       );
     }
+    return dealershipId;
   }
 
   /**
@@ -146,8 +349,12 @@ export class BookingServiceImplement implements IBookingService {
    * busy" is worth retrying at another time.
    */
   private assertSomethingCouldWork(
-    candidates: Awaited<ReturnType<IAppointmentRepository['findCandidates']>>,
-    serviceType: { code: string; requiredSkills: string[]; requiredCapabilities: string[] },
+    candidates: CandidatePools,
+    serviceType: {
+      code: string;
+      requiredSkills: string[];
+      requiredCapabilities: string[];
+    },
   ): void {
     if (candidates.technicians.pool === 0) {
       throw new DomainError(

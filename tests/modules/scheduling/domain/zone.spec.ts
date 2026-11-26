@@ -2,11 +2,17 @@ import { DateTime } from 'luxon';
 import { describe, expect, it } from 'vitest';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
 import { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
-import { instantAt, isoWeekdayOf, localDateOf, parseLocalTime } from '@modules/scheduling/domain/zone.js';
+import {
+  instantAt,
+  isoWeekdayOf,
+  localDatesBetween,
+  localDateOf,
+  parseLocalTime,
+} from '@modules/scheduling/domain/zone.js';
 
 const LONDON = 'Europe/London';
 const localIso = (instant: Date, zone = LONDON) =>
-  DateTime.fromJSDate(instant, { zone }).toFormat("yyyy-MM-dd HH:mm");
+  DateTime.fromJSDate(instant, { zone }).toFormat('yyyy-MM-dd HH:mm');
 
 describe('parseLocalTime', () => {
   it('accepts HH:MM and the HH:MM:SS that Postgres time returns', () => {
@@ -100,5 +106,44 @@ describe('C5 · daylight saving', () => {
 
     expect(localDateOf(slot.start, LONDON)).toBe('2026-03-29');
     expect(localDateOf(slot.lastInstant, LONDON)).toBe('2026-03-29');
+  });
+});
+
+describe('localDatesBetween', () => {
+  it('lists every local date the window touches', () => {
+    const dates = localDatesBetween(
+      new Date('2026-03-03T22:00:00Z'),
+      new Date('2026-03-05T09:00:00Z'),
+      LONDON,
+    );
+
+    expect(dates).toEqual(['2026-03-03', '2026-03-04', '2026-03-05']);
+  });
+
+  it('does not drag in the next day when the window ends at local midnight', () => {
+    const dates = localDatesBetween(
+      new Date('2026-03-03T00:00:00Z'),
+      new Date('2026-03-04T00:00:00Z'),
+      LONDON,
+    );
+
+    expect(dates).toEqual(['2026-03-03']);
+  });
+
+  it('reads dates in the dealership zone, not in UTC', () => {
+    // 23:30 UTC is already the 4th in Auckland.
+    const dates = localDatesBetween(
+      new Date('2026-03-03T23:30:00Z'),
+      new Date('2026-03-03T23:59:00Z'),
+      'Pacific/Auckland',
+    );
+
+    expect(dates).toEqual(['2026-03-04']);
+  });
+
+  it('is empty when the window has no width', () => {
+    const instant = new Date('2026-03-03T09:00:00Z');
+
+    expect(localDatesBetween(instant, instant, LONDON)).toEqual([]);
   });
 });

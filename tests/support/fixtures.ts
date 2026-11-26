@@ -130,6 +130,17 @@ export function insertAppointment(
 
 export const at = (iso: string): Date => new Date(iso);
 
+/** Registers one more vehicle to the fixture customer, and returns its id. */
+export async function addVehicle(pool: pg.Pool, fixtures: Fixtures, vin: string): Promise<string> {
+  const row = await one<{ id: string }>(
+    pool,
+    `INSERT INTO vehicle (vin, customer_id, make, model) VALUES ($1,$2,$3,$4) RETURNING id`,
+    [vin, fixtures.customerId, 'Seat', 'Leon'],
+  );
+  return row.id;
+}
+
 /** Postgres error code for an exclusion-constraint violation. */
 export const EXCLUSION_VIOLATION = '23P01';
 export const CHECK_VIOLATION = '23514';
+export const DEADLOCK_DETECTED = '40P01';

@@ -3,10 +3,13 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   HttpStatus,
   Inject,
   Param,
+  Patch,
   Post,
+  Query,
   Res,
 } from '@nestjs/common';
 import { DOMAIN_ERROR } from '@commons/constants/exception.js';
@@ -18,7 +21,22 @@ import {
   appointmentIdSchema,
   bookAppointmentSchema,
 } from '@modules/scheduling/dtos/book-appointment.dto.js';
-import { IBookingService } from '@modules/scheduling/scheduling.interface.js';
+import {
+  type CancelAppointmentDto,
+  cancelAppointmentSchema,
+} from '@modules/scheduling/dtos/cancel-appointment.dto.js';
+import {
+  type ListAppointmentsDto,
+  listAppointmentsSchema,
+} from '@modules/scheduling/dtos/list-appointments.dto.js';
+import {
+  type RescheduleAppointmentDto,
+  rescheduleAppointmentSchema,
+} from '@modules/scheduling/dtos/reschedule-appointment.dto.js';
+import {
+  IBookingService,
+  type RescheduleResult,
+} from '@modules/scheduling/scheduling.interface.js';
 
 interface MutableResponse {
   status(code: number): unknown;
@@ -59,11 +77,64 @@ export class SchedulingController {
     return result.appointment;
   }
 
+  @Get()
+  async list(
+    @Query({ schema: listAppointmentsSchema }) filter: ListAppointmentsDto,
+    @Headers('x-dealership-id') principalDealershipId: string | undefined,
+  ): Promise<{ appointments: AppointmentView[] }> {
+    const appointments = await this.booking.list(
+      this.requireDealership(principalDealershipId),
+      filter,
+    );
+    return { appointments };
+  }
+
   @Get(ROUTER.ID)
   async findOne(
     @Param('id', { schema: appointmentIdSchema }) id: string,
     @Headers('x-dealership-id') principalDealershipId: string | undefined,
   ): Promise<AppointmentView> {
+    return this.booking.findById(this.requireDealership(principalDealershipId), id);
+  }
+
+  @Patch(ROUTER.ID)
+  async reschedule(
+    @Param('id', { schema: appointmentIdSchema }) id: string,
+    @Body({ schema: rescheduleAppointmentSchema })
+    dto: RescheduleAppointmentDto,
+    @Headers('x-dealership-id') principalDealershipId: string | undefined,
+  ): Promise<RescheduleResult> {
+    return this.booking.reschedule({
+      principalDealershipId: principalDealershipId?.trim() || undefined,
+      appointmentId: id,
+      desiredStart: new Date(dto.desiredStart),
+      preferredTechnicianId: dto.preferredTechnicianId,
+      notes: dto.notes,
+    });
+  }
+
+  /**
+   * A cancellation is a resource of its own rather than a status PATCH: it is the
+   * one lifecycle change a service advisor makes, it is retry-safe, and naming it
+   * keeps the general status machine off the public API. It answers 200 rather
+   * than 201 because the body is the appointment, not a new resource, and a
+   * retried cancellation must look identical to the first.
+   */
+  @Post(ROUTER.APPOINTMENTS.CANCELLATION)
+  @HttpCode(HttpStatus.OK)
+  async cancel(
+    @Param('id', { schema: appointmentIdSchema }) id: string,
+    @Body({ schema: cancelAppointmentSchema }) dto: CancelAppointmentDto,
+    @Headers('x-dealership-id') principalDealershipId: string | undefined,
+  ): Promise<AppointmentView> {
+    return this.booking.cancel({
+      principalDealershipId: principalDealershipId?.trim() || undefined,
+      appointmentId: id,
+      reason: dto?.reason,
+    });
+  }
+
+  private requireDealership(principalDealershipId: string | undefined): string {
     const dealershipId = principalDealershipId?.trim();
     if (!dealershipId) {
       throw new DomainError(
@@ -71,6 +142,6 @@ export class SchedulingController {
         'An x-dealership-id header is required',
       );
     }
-    return this.booking.findById(dealershipId, id);
+    return dealershipId;
   }
 }

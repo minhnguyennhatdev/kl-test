@@ -221,3 +221,87 @@ where you write down that it exists. The first-party `@nestjs/idempotency` packa
 was evaluated the same way and rejected for a reason now in
 [ADR 0004](adr/0004-idempotent-booking.md) — it cannot share the booking's
 transaction, which is the entire mechanism.
+
+---
+
+## 2026-11-26 · M4 — a twenty-line probe beat a confident argument
+
+Rescheduling raised one question before any code: does an exclusion constraint
+reject an `UPDATE` that moves a row onto a range the **same row** already occupies?
+Moving a 09:00 job to 09:30 is the most ordinary reschedule there is, and if that
+is illegal the whole design changes.
+
+I reasoned it out from Postgres' MVCC visibility rules — the old row version is
+deleted by the *current* command, `cmax >= curcid` under `SnapshotDirty`, therefore
+visible, therefore a conflict — and arrived at a two-statement workaround: flip the
+status out of the constraint's partial-index predicate, then take the new slot in a
+second statement, so the original index entry is deleted by an *earlier* command
+and goes invisible.
+
+The argument was coherent, specific, and wrong.
+
+Rather than build on it I wrote a twenty-line probe against a real PostgreSQL:
+
+| Probe | Result |
+|---|---|
+| `UPDATE` onto a range the row itself overlaps | **succeeds** |
+| The same `UPDATE` when another row holds that range | `23P01`, as it must |
+
+Postgres checks an exclusion constraint against *other* rows. A reschedule is a
+plain `UPDATE`. The workaround would have shipped as dead code with a
+plausible-sounding comment above it — which is worse than no comment, because the
+next person reads it as a reason.
+
+**The general point:** a model's reasoning about a database is a hypothesis, and
+the database is sitting right there. The probe cost two minutes and replaced a
+paragraph of confident prose with two rows of evidence. ADR 0005 records both the
+result and the fact that it overturned the design.
+
+---
+
+## 2026-11-26 · M4 — random test data was hiding a deadlock
+
+Two bugs fell out of one failing run, and neither was in the code I had just
+written.
+
+**The flake.** The least-loaded assignment strategy breaks ties on resource id, and
+the test fixtures built ids with `gen_random_uuid()`. So which bay an equal-load
+booking picked was a coin toss, and one test — which needed the EV bay left free —
+had been passing about two runs in three since M3. Fixing it meant giving fixture
+resources fixed, ordered ids, the way the seed already does.
+
+**What that exposed.** With ordering deterministic, every concurrent request now
+attempted candidate pairs in the *same* order, and the twelve-way concurrency test
+started failing with `40P01` — deadlock detected. Random ids had been scattering the
+contention and hiding it.
+
+This was a real defect, not a test artefact. A deadlock aborts the **whole**
+transaction, so the `SAVEPOINT` that absorbs a `23P01` cannot touch it; before this
+the error escaped the service as a `500`, intermittently, under exactly the load
+the system exists to handle. It reproduces in roughly one run in three.
+
+The fix is to treat `40P01` as what it is — a lost race whose work was discarded,
+so there is nothing to repair and it can simply be done again — and retry the whole
+transaction, bounded, before answering `slot-unavailable`. `G4` in the constraints
+suite now reproduces the deadlock deterministically, with two transactions reaching
+for each other's resources, so the handling is pinned rather than hoped for.
+
+**The general point:** non-determinism in test data is not harmless noise. It had
+been buying false confidence in one test and simultaneously concealing a production
+fault in another. Making the fixtures boring made both visible in the same run.
+
+---
+
+## 2026-11-26 · M4 — the scope of a refusal
+
+A smaller judgement, recorded because it was a deliberate narrowing rather than an
+oversight. A `409` now carries the three nearest bookable starts, so an advisor can
+offer them while the customer is on the line. The obvious move is to attach them to
+every conflict.
+
+`vehicle-already-booked` is excluded. Availability is computed from technicians and
+bays; it knows nothing about where that particular car already is, so any
+alternative it suggested could fail for exactly the same reason — a suggestion that
+is wrong about half the time is worse than no suggestion. The lookup also only runs
+on the failure path, and if it throws, the original refusal is returned untouched:
+a missing suggestion must never replace the reason.

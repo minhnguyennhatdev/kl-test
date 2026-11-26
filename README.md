@@ -24,7 +24,7 @@ computer enforces.
 | **M1 — schema and the invariant** | ✅ Migrations, three exclusion constraints, seed data, 11 integration tests proving the invariant |
 | **M2 — pure domain layer** | ✅ interval algebra, opening hours and DST, qualification, status machine, booking policy — 102 tests in ~200ms |
 | **M3 — booking write path** | ✅ candidate resolution, assignment strategy, `SAVEPOINT` retry, idempotency, problem+json |
-| M4 — availability and lifecycle | ⬜ advisory reads, reschedule, cancel |
+| **M4 — availability and lifecycle** | ✅ advisory reads in a fixed number of queries, reschedule, cancel, 409s carrying alternatives, deadlock handling |
 | M5 — observability, OpenAPI, harness, video | ⬜ |
 
 Full plan, including the 36-scenario test matrix and the cut lines:
@@ -176,9 +176,13 @@ A green suite here means something.
 ## The API so far
 
 ```
-POST /api/v1/appointments        Idempotency-Key required
-GET  /api/v1/appointments/{id}
-GET  /healthz   /readyz          outside the prefix, for orchestrator probes
+GET   /api/v1/dealerships/{id}/availability   advisory; may be stale
+POST  /api/v1/appointments                    Idempotency-Key required
+GET   /api/v1/appointments                    filtered: window, status, technician, VIN
+GET   /api/v1/appointments/{id}
+PATCH /api/v1/appointments/{id}               reschedule
+POST  /api/v1/appointments/{id}/cancellation  retry-safe
+GET   /healthz   /readyz                      outside the prefix, for orchestrator probes
 ```
 
 Worked examples, including every failure shape, are in
@@ -189,6 +193,46 @@ exactly what the scenario asks for, and deliberately not a technician or a bay.
 The system assigns those, least-loaded first, so one technician does not absorb
 every job while another idles. `preferredTechnicianId` reorders the candidates and
 never makes an unqualified or busy one eligible.
+
+### Reading is advisory, writing is authoritative
+
+`GET /availability` answers with the workshop's own grid — starts anchored to
+opening time, not to the caller's clock — annotated with how many technicians and
+bays are still free, so a service advisor can see whether a slot has one unit of
+capacity left or four. It is explicitly allowed to be stale: two advisors reading
+the same slot are both told it is free, and one of them loses at the write. That
+split is the central architectural idea
+([ADR 0003](docs/adr/0003-advisory-reads-authoritative-writes.md)).
+
+Answering costs a **fixed number of queries whatever the window**. The naive read
+path asks the database once per candidate start, which for a fortnight at
+half-hour granularity is several hundred round trips; this fetches every shift,
+booking and blackout touching the window once and subtracts them in memory. A test
+asserts the count for a week equals the count for an hour.
+
+A `409` carries the three nearest bookable starts, so the advisor can offer them
+while the customer is still on the phone:
+
+```json
+{ "type": "no-qualified-technician", "status": 409,
+  "qualifiedTechnicians": 1,
+  "alternatives": [ { "startsAt": "2026-11-30T08:00:00.000Z", "capacity": 1 }, … ] }
+```
+
+A vehicle clash deliberately gets no alternatives: availability knows about
+technicians and bays, not about where that car already is, so anything it
+suggested could fail for the same reason.
+
+### Moving and cancelling
+
+A reschedule is a single `UPDATE` — the appointment keeps its id, so a booking
+reference already given to a customer stays valid — and it never collides with the
+slot it is vacating, because Postgres checks an exclusion constraint against other
+rows only. Cancelling is idempotent: it asks for a *state*, so a retried
+cancellation answers with the same appointment rather than a `409`, while
+cancelling a `COMPLETED` job is still refused.
+[ADR 0005](docs/adr/0005-moving-an-appointment.md) covers both, and why a `40P01`
+deadlock is retried as a lost race instead of becoming a `500`.
 
 Failures are RFC 9457 problem+json with a stable `type` slug, because a booking
 client has to tell these apart without reading English:
@@ -201,10 +245,26 @@ client has to tell these apart without reading English:
 | `vehicle-already-booked` | 409 | That car is on another ramp at that time. |
 | `outside-opening-hours` · `lead-time-violation` | 422 | The calendar says no. |
 | `idempotency-key-reused` | 422 | That key was used for a different request. |
+| `illegal-status-transition` | 409 | You cannot move or cancel it from the state it is in. |
+| `appointment-not-found` | 404 | No such appointment **here** — the same answer another dealership's would get. |
+| `availability-window-too-wide` | 422 | Ask for a fortnight, not a year. |
 
 The split that matters is 422 against 409: one is permanent, the other is worth
 retrying. A client that cannot tell them apart either gives up too early or
 retries forever.
+
+## Known limitations
+
+Named here rather than left to be discovered.
+
+| | |
+|---|---|
+| **B5 — greedy assignment** | Candidate pairs are tried in order and the list is capped (`BOOKING_MAX_CANDIDATE_PAIRS`, default 8). A feasible pair beyond the cap is never reached, so a heavily contended slot can be refused while an assignment existed. A test in `tests/modules/scheduling/lifecycle.int-spec.ts` demonstrates it rather than hiding it. The fix is a matching pass over the whole candidate set — worth doing, not worth doing silently. |
+| **D4 — overrun cascade** | A job that runs long does not push the rest of the day. Out of scope, and genuinely hard: it is a re-planning problem, not a booking one. |
+| **Outbox relay** | Events are written transactionally; nothing publishes them yet. The table is the seam. |
+| **F1 — bulk reassignment** | A technician calling in sick is modelled as a blackout, which makes new bookings avoid them. Moving their existing appointments is not implemented. |
+| **Auth** | A header principal carries the dealership scope (ASM-13). The OIDC seam exists; it is not wired. |
+| **Idempotency-key retention** | Keys accumulate. A cleanup job is noted, not written. |
 
 ## Technology choices
 

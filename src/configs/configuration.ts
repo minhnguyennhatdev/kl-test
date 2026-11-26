@@ -21,8 +21,11 @@ const envSchema = z.object({
 
   BOOKING_MIN_LEAD_MINUTES: z.coerce.number().int().nonnegative().default(120),
   BOOKING_HORIZON_DAYS: z.coerce.number().int().positive().default(90),
+  BOOKING_MAX_CANDIDATE_PAIRS: z.coerce.number().int().positive().default(8),
   AVAILABILITY_GRANULARITY_MINUTES: z.coerce.number().int().positive().default(30),
   AVAILABILITY_MAX_WINDOW_DAYS: z.coerce.number().int().positive().default(14),
+  AVAILABILITY_ALTERNATIVES: z.coerce.number().int().nonnegative().default(3),
+  AVAILABILITY_ALTERNATIVE_HORIZON_DAYS: z.coerce.number().int().positive().default(3),
 });
 
 function load() {
@@ -55,10 +58,15 @@ export const config = Object.freeze({
   BOOKING: {
     MIN_LEAD_MINUTES: env.BOOKING_MIN_LEAD_MINUTES,
     HORIZON_DAYS: env.BOOKING_HORIZON_DAYS,
+    // Every attempt past the first costs a savepoint and an insert. A feasible
+    // pair beyond this cap is never tried — see “Known limitations” in README.md.
+    MAX_CANDIDATE_PAIRS: env.BOOKING_MAX_CANDIDATE_PAIRS,
   },
 
   AVAILABILITY: {
     GRANULARITY_MINUTES: env.AVAILABILITY_GRANULARITY_MINUTES,
     MAX_WINDOW_DAYS: env.AVAILABILITY_MAX_WINDOW_DAYS,
+    ALTERNATIVES: env.AVAILABILITY_ALTERNATIVES,
+    ALTERNATIVE_HORIZON_DAYS: env.AVAILABILITY_ALTERNATIVE_HORIZON_DAYS,
   },
 });

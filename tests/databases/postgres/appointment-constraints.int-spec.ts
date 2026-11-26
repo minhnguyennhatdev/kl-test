@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   CHECK_VIOLATION,
+  DEADLOCK_DETECTED,
   EXCLUSION_VIOLATION,
+  addVehicle,
   at,
   createFixtures,
   insertAppointment,
@@ -134,7 +136,10 @@ describe('appointment overlap invariants', () => {
   });
 
   it('D1 · cancelling releases the slot', async () => {
-    const created = await insertAppointment(db.pool, fx, { start: nine, end: ten });
+    const created = await insertAppointment(db.pool, fx, {
+      start: nine,
+      end: ten,
+    });
     await db.pool.query(`UPDATE appointment SET status = 'CANCELLED' WHERE id = $1`, [
       created.rows[0].id,
     ]);
@@ -148,7 +153,10 @@ describe('appointment overlap invariants', () => {
   });
 
   it('D3 · a no-show keeps its slot', async () => {
-    const created = await insertAppointment(db.pool, fx, { start: nine, end: ten });
+    const created = await insertAppointment(db.pool, fx, {
+      start: nine,
+      end: ten,
+    });
     await db.pool.query(`UPDATE appointment SET status = 'NO_SHOW' WHERE id = $1`, [
       created.rows[0].id,
     ]);
@@ -221,6 +229,61 @@ describe('concurrent bookings for the last slot', () => {
 
     const { rows } = await db.pool.query('SELECT count(*)::int AS n FROM appointment');
     expect(rows[0].n).toBe(1);
+  });
+
+  /**
+   * Why the write path retries whole transactions, not just candidate pairs.
+   *
+   * Two bookings that each hold one technician-and-bay pair and then reach for
+   * the other's deadlock, and Postgres kills one of them with 40P01. That aborts
+   * the entire transaction, so a SAVEPOINT cannot absorb it the way it absorbs a
+   * 23P01 — the victim's work is simply gone and has to be done again. It is a
+   * lost race, not a server fault, and must never surface as a 500.
+   */
+  it('G4 · deadlocks when two bookings reach for each other’s resources', async () => {
+    const start = at('2026-03-06T09:00:00Z');
+    const end = at('2026-03-06T10:00:00Z');
+    const third = await addVehicle(db.pool, fx, 'TESTDEADLOCK00001');
+    const fourth = await addVehicle(db.pool, fx, 'TESTDEADLOCK00002');
+
+    const first = await db.pool.connect();
+    const second = await db.pool.connect();
+    try {
+      await first.query('BEGIN');
+      await second.query('BEGIN');
+
+      await insertAppointment(first, fx, { start, end });
+      await insertAppointment(second, fx, {
+        start,
+        end,
+        technicianId: fx.otherTechnicianId,
+        serviceBayId: fx.otherBayId,
+        vehicleId: fx.otherVehicleId,
+      });
+
+      // In flight together, each blocking on the other's uncommitted row.
+      const outcomes = await Promise.allSettled([
+        insertAppointment(first, fx, {
+          start,
+          end,
+          technicianId: fx.otherTechnicianId,
+          serviceBayId: fx.otherBayId,
+          vehicleId: third,
+        }),
+        insertAppointment(second, fx, { start, end, vehicleId: fourth }),
+      ]);
+
+      const codes = outcomes.map((outcome) =>
+        outcome.status === 'rejected' ? (outcome.reason as { code?: string }).code : 'inserted',
+      );
+
+      expect(codes).toContain(DEADLOCK_DETECTED);
+    } finally {
+      await first.query('ROLLBACK').catch(() => undefined);
+      await second.query('ROLLBACK').catch(() => undefined);
+      first.release();
+      second.release();
+    }
   });
 
   it('serialises two open transactions competing for one slot', async () => {
