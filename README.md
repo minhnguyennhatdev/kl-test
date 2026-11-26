@@ -1,5 +1,7 @@
 # Unified Service Scheduler
 
+[![CI](https://github.com/minh-nguyen-covergo/keyloop-service-scheduler/actions/workflows/ci.yml/badge.svg)](https://github.com/minh-nguyen-covergo/keyloop-service-scheduler/actions/workflows/ci.yml)
+
 Keyloop technical assessment — **Scenario A (Ownership domain)**, backend implementation.
 
 A dealership service department books appointments against two scarce resources at
