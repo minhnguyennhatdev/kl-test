@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import pg from 'pg';
-import { runMigrations } from '../../src/infrastructure/database/migrator.js';
+import { runMigrations } from '../../src/database/migrator.js';
 
 export interface TestDatabase {
   pool: pg.Pool;

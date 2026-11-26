@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { HealthIndicatorService } from '@nestjs/terminus';
 import type pg from 'pg';
-import { PG_POOL } from '../../infrastructure/database/database.module.js';
-import { pendingMigrations } from '../../infrastructure/database/migrator.js';
+import { PG_POOL } from '../../database/database.module.js';
+import { pendingMigrations } from '../../database/migrator.js';
 
 @Injectable()
 export class DatabaseHealthIndicator {

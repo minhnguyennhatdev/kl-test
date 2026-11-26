@@ -113,3 +113,43 @@ them on the way up.
 
 **How it was verified:** `docker compose down -v` followed by
 `docker compose up --build`, from an empty volume.
+
+---
+
+## 2026-11-26 · M2 — proving the tests can fail
+
+**Context:** the domain layer landed with 102 passing tests on the first run. That
+is exactly when a suite deserves least trust: tests written alongside the code they
+check tend to encode the same misunderstanding twice.
+
+**What was done:** a deliberate regression. `TimeSlot.overlaps()` was changed from
+`<` to `<=` — the classic half-open mistake, and one that would reject every
+back-to-back booking in the workshop while passing any test that only looks at
+clearly separated slots.
+
+**Result:** three tests went red, including the property test asserting that
+adjacent slots never overlap, however they are sized. Reverted.
+
+**Why this is the habit and not the exception:** the rule for this project is that
+no business rule is accepted until a test exists that fails when the rule is
+removed. Running the suite is not the verification; watching it fail for the right
+reason is.
+
+---
+
+## 2026-11-26 · Structure: feature modules, not layer folders
+
+**What changed:** the first layout put `domain/`, `application/`, `infrastructure/`
+and `api/` at the root of `src`. It made the dependency rule obvious, and it fought
+the framework — `nest g module` creates feature folders, modules are the unit of
+dependency injection, and every change to one feature was spread across four
+distant directories.
+
+**Decision:** feature modules at the root, layers inside the module that has them.
+The dependency rule survived the move and got narrower: `scheduling/domain` may
+import `common/errors` and `common/time`, and nothing else.
+
+**Verification:** the restructure was done against a green suite, and typecheck plus
+both suites were re-run afterwards. Recorded in
+[ADR 0001](adr/0001-layering.md), which supersedes the layer-first draft rather than
+quietly replacing it.

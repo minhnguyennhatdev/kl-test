@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
 import pg from 'pg';
-import { halfOpenRange } from '../infrastructure/database/range.js';
+import { halfOpenRange } from '../database/range.js';
 
 const url = process.env.DATABASE_URL;
 if (!url) {

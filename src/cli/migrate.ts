@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { runMigrations } from '../infrastructure/database/migrator.js';
+import { runMigrations } from '../database/migrator.js';
 
 const url = process.env.DATABASE_URL;
 if (!url) {

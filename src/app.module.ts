@@ -1,13 +1,11 @@
 import { Module } from '@nestjs/common';
-import { HealthModule } from './api/health/health.module.js';
-import { CLOCK } from './domain/shared/clock.js';
-import { SystemClock } from './infrastructure/clock/system-clock.js';
-import { DatabaseModule } from './infrastructure/database/database.module.js';
-import { AppConfigModule } from './platform/config/app-config.module.js';
+import { CommonModule } from './common/common.module.js';
+import { AppConfigModule } from './config/config.module.js';
+import { DatabaseModule } from './database/database.module.js';
+import { HealthModule } from './health/health.module.js';
+import { SchedulingModule } from './scheduling/scheduling.module.js';
 
 @Module({
-  imports: [AppConfigModule, DatabaseModule, HealthModule],
-  providers: [{ provide: CLOCK, useClass: SystemClock }],
-  exports: [CLOCK],
+  imports: [AppConfigModule, CommonModule, DatabaseModule, SchedulingModule, HealthModule],
 })
 export class AppModule {}

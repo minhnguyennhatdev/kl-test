@@ -1,7 +1,7 @@
 import { Global, Inject, Module, type OnModuleDestroy } from '@nestjs/common';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
-import { APP_ENV, type AppEnv } from '../../platform/config/env.js';
+import { APP_ENV, type AppEnv } from '../config/env.js';
 import type { DB } from './schema.js';
 
 export const PG_POOL = Symbol('PG_POOL');

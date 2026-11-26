@@ -1,6 +1,6 @@
 import type { LoggerService } from '@nestjs/common';
 import pino, { type Logger } from 'pino';
-import type { AppEnv } from '../config/env.js';
+import type { AppEnv } from '../../config/env.js';
 
 /**
  * Structured JSON to stdout. Every booking-related log line is expected to carry

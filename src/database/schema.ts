@@ -1,4 +1,7 @@
 import type { ColumnType, Generated } from 'kysely';
+import type { AppointmentStatus } from '../scheduling/domain/appointment-status.js';
+
+export type { AppointmentStatus };
 
 type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
@@ -9,12 +12,6 @@ type Timestamp = ColumnType<Date, Date | string, Date | string>;
  */
 type TsTzRange = ColumnType<string, string, string>;
 
-export type AppointmentStatus =
-  | 'CONFIRMED'
-  | 'IN_PROGRESS'
-  | 'COMPLETED'
-  | 'CANCELLED'
-  | 'NO_SHOW';
 
 export interface DealershipTable {
   id: Generated<string>;

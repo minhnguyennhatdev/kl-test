@@ -48,14 +48,22 @@ can run locally without signing up for a service.
   double-booked technician, bay or vehicle unrepresentable. Never "fix" a 23P01 by
   removing a constraint, and never add a write path that bypasses them.
 - **Ranges are half-open `[start, end)`.** Back-to-back bookings must not collide.
-- **Nothing reads the system clock directly.** Inject `CLOCK` (`src/domain/shared/clock.ts`).
-- **`src/domain` stays pure**: no Nest decorators, no I/O, no imports from
-  `infrastructure/` or `api/`. It is tested without Docker in milliseconds.
+- **Nothing reads the system clock directly.** Inject `CLOCK` (`src/common/time/clock.ts`).
+- **`src/scheduling/domain` stays pure**: no Nest decorators, no I/O, no clock
+  reads, and imports from `common/errors` and `common/time` only. It is tested
+  without Docker in milliseconds, and that is only possible while it stays pure.
 - **Retrying a candidate resource after a 23P01 needs a `SAVEPOINT`.** A constraint
   violation aborts the whole transaction in Postgres; without a savepoint the retry
   fails with 25P02.
 - Store instants in UTC; opening hours are dealership-local wall-clock times resolved
   through the dealership's IANA zone with Luxon.
+
+### Structure
+
+Feature modules at the root (`scheduling/`, `health/`), with layers inside the
+module that has them; `common/`, `config/` and `database/` hold the cross-cutting
+pieces. See [ADR 0001](docs/adr/0001-layering.md). Put a new feature in its own
+folder with its own `*.module.ts` rather than extending `scheduling/`.
 
 ### Tests
 

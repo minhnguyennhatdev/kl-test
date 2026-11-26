@@ -22,7 +22,7 @@ computer enforces.
 |---|---|
 | **M0 — rails** | ✅ Nest 12 on the Node adapter, config validation, structured logging, liveness/readiness, Docker Compose, CI, Vitest |
 | **M1 — schema and the invariant** | ✅ Migrations, three exclusion constraints, seed data, 11 integration tests proving the invariant |
-| M2 — pure domain layer | ⬜ interval algebra, opening hours, qualification, status machine |
+| **M2 — pure domain layer** | ✅ interval algebra, opening hours and DST, qualification, status machine, booking policy — 102 tests in ~200ms |
 | M3 — booking write path | ⬜ candidate resolution, `SAVEPOINT` retry, idempotency, problem+json |
 | M4 — availability and lifecycle | ⬜ advisory reads, reschedule, cancel |
 | M5 — observability, OpenAPI, harness, video | ⬜ |
@@ -77,19 +77,28 @@ runs migrations as a one-shot service that must complete before the API starts.
 
 ```
 src/
-├── domain/          pure. no Nest decorators, no I/O, no clock. tested without Docker
-├── application/     use cases. owns transactions and idempotency. no SQL, no HTTP
-├── infrastructure/  Kysely repositories, migrator, system clock, outbox
-├── api/             controllers, Zod schemas, problem+json mapping
-├── platform/        config validation, logging, metrics, health
-└── cli/             migrate and seed entrypoints (compiled, so they ship in the image)
+├── common/          cross-cutting: domain errors, Pino logger, the Clock port
+├── config/          Zod-validated environment, fails fast at boot
+├── database/        Kysely instance, schema types, migrator, range helpers
+├── health/          liveness and readiness
+├── scheduling/      the feature module
+│   ├── scheduling.module.ts
+│   ├── domain/          pure rules — no Nest, no I/O, no clock reads
+│   ├── application/     use cases, transactions, idempotency           [M3]
+│   ├── infrastructure/  Kysely repositories, outbox                    [M3]
+│   └── dto/             Zod schemas: validation + types + OpenAPI      [M3]
+└── cli/             migrate and seed, compiled so they ship in the image
 
 migrations/          plain forward-only SQL. 0004 holds the invariant
 test/
-├── integration/     *.int-spec.ts — real PostgreSQL
-└── support/         Testcontainers bootstrap and fixtures
+├── integration/     *.int-spec.ts — real PostgreSQL via Testcontainers
+└── support/         container bootstrap and fixtures
 docs/adr/            why, not what
 ```
+
+Feature modules at the root, layers inside the module that has them — Nest's own
+convention, with the dependency rule that keeps the domain testable without Docker.
+See [ADR 0001](docs/adr/0001-layering.md).
 
 ## What M1 actually proves
 
@@ -115,6 +124,38 @@ workshop:
  Test Files  1 passed (1)
       Tests  11 passed (11)
 ```
+
+## What M2 adds
+
+`src/scheduling/domain/` holds the rules, and nothing else. No Nest decorator, no
+I/O, no call to `Date.now()` — time arrives through the injected `CLOCK` port — so
+the whole layer is exercised without Docker in under a second.
+
+| Module | Rule it owns |
+|---|---|
+| `time-slot.ts` | Half-open `[start, end)` interval algebra: overlap, adjacency, containment, turnaround buffers. Durations are added in absolute milliseconds. |
+| `zone.ts` | The only place wall-clock time meets absolute time, through the dealership's IANA zone. |
+| `opening-hours.ts` | Weekly windows, lunch splits, dated exceptions. A job must fit inside **one** window. |
+| `qualification.ts` | Set containment of skills and capabilities, with the missing items reported for the error response. |
+| `booking-policy.ts` | Lead time, booking horizon, single-calendar-day, shift coverage, the service-to-blocking-range conversion. |
+| `appointment-status.ts` | The status machine, and `holdsResources()` mirroring the exclusion-constraint predicate. |
+
+Two of those tests are worth calling out:
+
+- **Daylight saving.** A two-hour job starting 00:30 on the spring-forward morning
+  ends at 03:30 on the wall clock and 02:30 on the stopwatch; on the autumn-back
+  morning the same job ends at 01:30 on the wall clock. Both still bill two hours of
+  a technician's time. The workshop sells the stopwatch, not the clock.
+- **Property-based interval laws.** `time-slot.property.spec.ts` asserts over
+  thousands of generated slots that overlap is symmetric, adjacency never overlaps,
+  containment implies overlap and is transitive, and extending a slot never moves
+  its start. The failure mode of interval code is a silent off-by-one, which
+  example tests only catch at the boundaries someone thought of.
+
+The suite was checked against a deliberate regression: changing `overlaps()` from
+`<` to `<=` — the classic half-open mistake, which would reject every back-to-back
+booking in the workshop — turns three tests red, one of them the property test.
+A green suite here means something.
 
 ## Technology choices
 

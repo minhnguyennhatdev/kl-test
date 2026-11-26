@@ -1,8 +1,8 @@
 import { NestFactory } from '@nestjs/core';
 import { NestNodeApplication, NodeAdapter } from '@nestjs/platform-node';
 import { AppModule } from './app.module.js';
-import { appEnv } from './platform/config/env.js';
-import { PinoLoggerService, createRootLogger } from './platform/logging/pino.logger.js';
+import { appEnv } from './config/env.js';
+import { PinoLoggerService, createRootLogger } from './common/logging/pino.logger.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestNodeApplication>(AppModule, new NodeAdapter(), {
