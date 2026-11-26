@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Service Scheduler — demo harness</title>
+    <style>
+      :root {
+        --ink: #14181d;
+        --muted: #5d6671;
+        --line: #dfe3e8;
+        --paper: #ffffff;
+        --bg: #f5f6f8;
+        --ok: #17633a;
+        --ok-bg: #e7f4ec;
+        --no: #9a2c2c;
+        --no-bg: #fbeceb;
+        --accent: #1f4ea1;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ink: #e8eaed;
+          --muted: #9aa3ae;
+          --line: #2c333c;
+          --paper: #171b21;
+          --bg: #0f1216;
+          --ok: #6ddc9b;
+          --ok-bg: #11291d;
+          --no: #ff9c93;
+          --no-bg: #2a1614;
+          --accent: #7fa9f0;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 24px 16px 64px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      main { max-width: 980px; margin: 0 auto; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 10px; }
+      p.lede { color: var(--muted); margin: 0 0 20px; max-width: 70ch; }
+      section { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+      .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+      label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+      input, select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); min-width: 170px; }
+      button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+      button.ghost { background: transparent; color: var(--accent); }
+      button:disabled { opacity: .5; cursor: default; }
+      table { border-collapse: collapse; width: 100%; margin-top: 12px; font-variant-numeric: tabular-nums; }
+      th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+      th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+      tr.gone td { opacity: .4; }
+      code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+      pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; margin: 0; }
+      .result { margin-top: 14px; border-radius: 8px; padding: 12px; border: 1px solid var(--line); }
+      .result.ok { background: var(--ok-bg); border-color: var(--ok); }
+      .result.no { background: var(--no-bg); border-color: var(--no); }
+      .result h3 { margin: 0 0 6px; font-size: 14px; }
+      .result.ok h3 { color: var(--ok); }
+      .result.no h3 { color: var(--no); }
+      .meta { color: var(--muted); font-size: 12px; margin-top: 10px; }
+      .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; }
+      footer { color: var(--muted); font-size: 13px; margin-top: 28px; }
+      a { color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Unified Service Scheduler</h1>
+      <p class="lede">
+        A deliberately plain client, served by the API itself so there is no build step and no CORS.
+        Availability is <strong>advisory</strong>; booking is authoritative and settled by PostgreSQL
+        exclusion constraints. Open two tabs and book the same slot in both to watch one of them lose.
+      </p>
+
+      <section>
+        <div class="row">
+          <div>
+            <label for="dealership">Dealership</label>
+            <input id="dealership" value="11111111-1111-1111-1111-111111111111" size="36" />
+          </div>
+          <div>
+            <label for="service">Service</label>
+            <select id="service">
+              <option value="INTERIM_SERVICE">Interim service (60m)</option>
+              <option value="FULL_SERVICE">Full service (120m)</option>
+              <option value="MOT">MOT test (45m)</option>
+              <option value="DIAGNOSTIC">Diagnostic (90m)</option>
+              <option value="WHEEL_ALIGNMENT">Wheel alignment (60m)</option>
+              <option value="EV_BATTERY_HEALTH">EV battery health (120m)</option>
+            </select>
+          </div>
+          <div>
+            <label for="date">Date</label>
+            <input id="date" type="date" />
+          </div>
+          <div>
+            <label for="vin">Vehicle (VIN)</label>
+            <select id="vin">
+              <option value="WVWZZZ1KZAW000001">WVWZZZ1KZAW000001 — VW Golf</option>
+              <option value="WF0XXXTTGXKA00002">WF0XXXTTGXKA00002 — Ford Transit</option>
+              <option value="KMHC851HFNU000003">KMHC851HFNU000003 — Hyundai Ioniq</option>
+              <option value="W0LXXXBEN00000004">W0LXXXBEN00000004 — Vauxhall Corsa</option>
+            </select>
+          </div>
+          <button id="find">Find slots</button>
+        </div>
+
+        <div id="slots"></div>
+        <div id="result"></div>
+      </section>
+
+      <h2>The day so far</h2>
+      <section>
+        <div class="row">
+          <button class="ghost" id="refresh">Refresh</button>
+        </div>
+        <div id="diary"></div>
+      </section>
+
+      <footer>
+        <a href="/openapi.json">openapi.json</a> · <a href="/metrics">metrics</a> ·
+        <a href="/readyz">readyz</a> · every response carries an
+        <code>x-correlation-id</code> you can grep the logs for.
+      </footer>
+    </main>
+
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const api = (path) => `/api/v1${path}`;
+      const dealership = () => $('dealership').value.trim();
+      const headers = () => ({ 'content-type': 'application/json', 'x-dealership-id': dealership() });
+
+      // A workshop runs on its own wall clock. Showing a Reading dealership's
+      // 08:00 slot as 15:00 because the browser happens to be in Bangkok is the
+      // same class of mistake the server side goes to some trouble to avoid.
+      let zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+      const time = (iso) =>
+        new Date(iso).toLocaleTimeString('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZone: zone,
+        });
+
+      let lastCorrelationId = '';
+
+      async function call(path, options = {}) {
+        const response = await fetch(path, { ...options, headers: { ...headers(), ...options.headers } });
+        lastCorrelationId = response.headers.get('x-correlation-id') ?? '';
+        const body = await response.json().catch(() => ({}));
+        return { status: response.status, body };
+      }
+
+      function show(kind, title, lines, detail) {
+        $('result').innerHTML = `
+          <div class="result ${kind}">
+            <h3>${title}</h3>
+            ${lines.map((line) => `<div>${line}</div>`).join('')}
+            ${detail ? `<pre>${detail}</pre>` : ''}
+            <div class="meta">x-correlation-id: <code>${lastCorrelationId}</code></div>
+          </div>`;
+      }
+
+      async function findSlots() {
+        const day = $('date').value;
+        if (!day) return;
+        const query = new URLSearchParams({
+          serviceTypeCode: $('service').value,
+          from: `${day}T00:00:00Z`,
+          to: `${day}T23:59:00Z`,
+        });
+
+        const { status, body } = await call(api(`/dealerships/${dealership()}/availability?${query}`));
+        if (status !== 200) {
+          $('slots').innerHTML = '';
+          return show('no', `${status} ${body.title ?? 'Failed'}`, [body.detail ?? ''], JSON.stringify(body, null, 2));
+        }
+
+        zone = body.timezone;
+
+        if (body.slots.length === 0) {
+          $('slots').innerHTML = `<p class="meta">Nothing free that day — try another, or a different service.</p>`;
+          return;
+        }
+
+        $('slots').innerHTML = `
+          <table>
+            <thead><tr><th>Start</th><th>End</th><th>Technicians</th><th>Bays</th><th>Capacity</th><th></th></tr></thead>
+            <tbody>
+              ${body.slots
+                .map(
+                  (slot) => `<tr data-start="${slot.startsAt}">
+                    <td>${time(slot.startsAt)}</td>
+                    <td>${time(slot.endsAt)}</td>
+                    <td>${slot.technicians}</td>
+                    <td>${slot.serviceBays}</td>
+                    <td><span class="pill">${slot.capacity}</span></td>
+                    <td><button class="ghost book" data-start="${slot.startsAt}">Book</button></td>
+                  </tr>`,
+                )
+                .join('')}
+            </tbody>
+          </table>
+          <p class="meta">Times are ${zone}, the dealership's own clock. Advisory: these counts were true a moment ago.</p>`;
+
+        for (const button of document.querySelectorAll('button.book')) {
+          button.addEventListener('click', () => book(button.dataset.start));
+        }
+      }
+
+      async function book(desiredStart) {
+        const { status, body } = await call(api('/appointments'), {
+          method: 'POST',
+          headers: { 'idempotency-key': crypto.randomUUID() },
+          body: JSON.stringify({
+            dealershipId: dealership(),
+            vin: $('vin').value,
+            serviceTypeCode: $('service').value,
+            desiredStart,
+          }),
+        });
+
+        if (status === 201 || status === 200) {
+          show('ok', status === 201 ? 'Booked' : 'Replayed — nothing new was created', [
+            `${body.serviceType.name} for ${body.vehicle.make} ${body.vehicle.model}`,
+            `${time(body.serviceStartsAt)}–${time(body.serviceEndsAt)} with ${body.technician.fullName} in ${body.serviceBay.name}`,
+            `Resources held until ${time(body.resourcesHeldUntil)}`,
+          ]);
+        } else {
+          const alternatives = (body.alternatives ?? [])
+            .map((slot) => `<button class="ghost book" data-start="${slot.startsAt}">${time(slot.startsAt)}</button>`)
+            .join(' ');
+          show(
+            'no',
+            `${status} · ${body.type}`,
+            [
+              body.detail ?? '',
+              alternatives ? `Nearest alternatives: ${alternatives}` : '',
+              status === 422 ? '<em>422 is permanent — asking again will not help.</em>' : '',
+              status === 409 ? '<em>409 is "not then" — another time may work.</em>' : '',
+            ].filter(Boolean),
+          );
+          for (const button of document.querySelectorAll('#result button.book')) {
+            button.addEventListener('click', () => book(button.dataset.start));
+          }
+        }
+
+        await findSlots();
+        await loadDiary();
+      }
+
+      async function loadDiary() {
+        const day = $('date').value;
+        if (!day) return;
+        const query = new URLSearchParams({ from: `${day}T00:00:00Z`, to: `${day}T23:59:59Z` });
+        const { status, body } = await call(api(`/appointments?${query}`));
+        if (status !== 200) return;
+
+        const rows = body.appointments;
+        $('diary').innerHTML = rows.length
+          ? `<table>
+              <thead><tr><th>Time</th><th>Vehicle</th><th>Service</th><th>Technician</th><th>Bay</th><th>Status</th><th></th></tr></thead>
+              <tbody>${rows
+                .map(
+                  (a) => `<tr class="${a.status === 'CANCELLED' ? 'gone' : ''}">
+                    <td>${time(a.serviceStartsAt)}</td>
+                    <td>${a.vehicle.vin}</td>
+                    <td>${a.serviceType.name}</td>
+                    <td>${a.technician.fullName}</td>
+                    <td>${a.serviceBay.name}</td>
+                    <td><span class="pill">${a.status}</span></td>
+                    <td>${a.status === 'CANCELLED' ? '' : `<button class="ghost cancel" data-id="${a.id}">Cancel</button>`}</td>
+                  </tr>`,
+                )
+                .join('')}</tbody>
+            </table>`
+          : `<p class="meta">Nothing booked that day yet.</p>`;
+
+        for (const button of document.querySelectorAll('button.cancel')) {
+          button.addEventListener('click', async () => {
+            await call(api(`/appointments/${button.dataset.id}/cancellation`), {
+              method: 'POST',
+              body: JSON.stringify({ reason: 'cancelled from the harness' }),
+            });
+            await findSlots();
+            await loadDiary();
+          });
+        }
+      }
+
+      const tomorrow = new Date(Date.now() + 86_400_000);
+      $('date').value = tomorrow.toISOString().slice(0, 10);
+      const reload = async () => {
+        await findSlots();
+        await loadDiary();
+      };
+
+      $('find').addEventListener('click', reload);
+      $('refresh').addEventListener('click', loadDiary);
+      await reload();
+    </script>
+  </body>
+</html>

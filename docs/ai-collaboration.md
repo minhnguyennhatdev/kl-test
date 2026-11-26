@@ -305,3 +305,83 @@ alternative it suggested could fail for exactly the same reason — a suggestion
 is wrong about half the time is worse than no suggestion. The lookup also only runs
 on the failure path, and if it throws, the original refusal is returned untouched:
 a missing suggestion must never replace the reason.
+
+---
+
+## 2026-11-26 · M5 — the instrument found what the test suite could not
+
+`scripts/race.ts` was built as a *demo*: fire N simultaneous bookings at one slot
+and show that the invariant holds. It was green on the invariant from the first
+run. What it was not green on was the assertion I had added almost as an
+afterthought — **winners must equal the capacity availability advertised**.
+
+That one line found three real defects in a system with 226 passing tests.
+
+**1. The cap was spent on the wrong resources.** Availability said capacity four;
+three bookings got in. `candidatePairs` enumerated the technician × bay cross
+product row-major, so a cap of eight over five technicians and four bays could
+only ever reach the first two technicians. The workshop was refusing bookings
+while three technicians sat idle. Walking the diagonal instead makes the first
+`min(T, B)` attempts a perfect matching — every technician and every bay used once
+— so the cap stops being a cap on the workforce.
+
+**2. My first fix made it worse, and I only found out by looking.** Eight requests
+started returning 500. I had a confident theory (the savepoint rollback after a
+deadlock), shipped it, and the count went from three 500s to eight. Reading the
+actual log line took ten seconds and said something I had not considered at all:
+`57014 — canceling statement due to statement timeout`. An insert was waiting on
+another booking's uncommitted row until the entire five-second statement budget
+was gone.
+
+The fix that followed is the one piece of M5 I would defend hardest, because the
+instinct it corrects is so natural: **waiting is wrong here.** An insert blocked on
+a contended pair is queuing for one technician while four others may be free. A
+short `lock_timeout` turns that wait into `55P03`, which the candidate loop already
+knows how to read as "try the next pair". Lowering it from 1500ms to 500ms took a
+twelve-way race from 8–10 seconds to under two — *with more bookings succeeding,
+not fewer*. Contention is a reason to move on, not to queue.
+
+**3. A failed booking kept its idempotency key.** Chasing the last missing winner
+led to a re-plan pass, which led to asking what happens to the claimed key when a
+booking gives up. The answer: `exhausted` was *returned* from inside the
+transaction, so the transaction committed, and the key committed with it as
+`IN_FLIGHT`. A client retrying its own request with the same key would have been
+refused for ever.
+
+I wrote the assertion before the fix and watched it fail — `expected [ Array(1) ]
+to have a length of +0` — which is the only way to know a test is testing
+anything. Exhaustion now throws a sentinel so the transaction rolls back.
+
+**The general point:** the integration suite exercises concurrency, and it passed
+throughout. It could not find any of these, because each needs *production-shaped
+contention over HTTP against a seeded database* — twelve clients, five
+technicians, four bays, one slot. A committed instrument that a reviewer can
+re-run is worth more than another unit test, and it is checked in for exactly that
+reason.
+
+---
+
+## 2026-11-26 · M5 — two smaller ones, both from looking rather than reasoning
+
+**The contract drift guard, verified by mutation.** `docs/api/openapi.json` is
+generated from the same Zod schemas that validate requests, and a test compares
+the committed file against what the code produces. A test like that is worthless
+if it cannot fail, so I added a field to a request schema and ran it: red. Reverted:
+green. Thirty seconds, and now the guarantee is real rather than asserted.
+
+Response types are `z.infer` of the schemas the document publishes, so the API and
+its description cannot disagree without a *compile* error. That is a stronger
+claim than "we generate the docs", and it is why `@nestjs/swagger` was rejected —
+it would have meant a second, decorator-shaped description of every payload beside
+the real one.
+
+**The harness was lying about the time.** It rendered an 08:00 Reading slot as
+15:00, because `toLocaleTimeString` defaults to the *browser's* zone and I am seven
+hours ahead. The server side goes to considerable trouble over exactly this —
+instants in UTC, opening hours resolved through the dealership's IANA zone — and
+the client threw it away in one line.
+
+No test would have caught it; the API response was correct. Opening the page and
+reading it did. The fix formats in the zone the API returns and labels the column
+with it, which is also just a better demo: the workshop's clock is the one that
+matters.

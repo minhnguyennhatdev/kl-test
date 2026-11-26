@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type DomainErrorCode, DOMAIN_ERROR } from '@commons/constants/exception.js';
 import { DomainError, isDomainError } from '@commons/exceptions/domain.exception.js';
 import { IClock } from '@commons/modules/clock/clock.interface.js';
+import { IMetrics } from '@commons/modules/metrics/metrics.interface.js';
 import { config } from '@configs/configuration.js';
 import { halfOpenRange } from '@databases/postgres/range.js';
 import { assertTransition } from '@modules/scheduling/domain/appointment-status.js';
@@ -58,6 +59,7 @@ export class BookingServiceImplement implements IBookingService {
     @Inject(IClock) private readonly clock: IClock,
     @Inject(IAvailabilityService)
     private readonly availability: IAvailabilityService,
+    @Inject(IMetrics) private readonly metrics: IMetrics,
   ) {}
 
   /**
@@ -81,45 +83,51 @@ export class BookingServiceImplement implements IBookingService {
       serviceTypeCode: command.serviceTypeCode,
     });
 
-    return this.suggestingAlternatives(context, command.desiredStart, async () => {
-      const plan = await this.planSlot({
-        context,
-        desiredStart: command.desiredStart,
-        preferredTechnicianId: command.preferredTechnicianId,
-      });
+    return this.recordingRefusals(context, command.desiredStart, async () => {
+      // Losing every candidate pair means the list was stale, not that the
+      // workshop is full — the slot may well have four technicians free and this
+      // request simply queued behind the wrong one. Look again before refusing.
+      for (let attempt = 1; ; attempt += 1) {
+        const plan = await this.planSlot({
+          context,
+          desiredStart: command.desiredStart,
+          preferredTechnicianId: command.preferredTechnicianId,
+        });
 
-      const outcome = await this.repository.createAppointment({
-        idempotencyKey: command.idempotencyKey,
-        requestFingerprint: fingerprintOf(command),
-        pairs: plan.pairs,
-        dealershipId: command.dealershipId,
-        customerId: context.customer.id,
-        vehicleId: context.vehicle.id,
-        serviceTypeId: context.serviceType.id,
-        serviceStartsAt: plan.serviceSlot.start,
-        serviceEndsAt: plan.serviceSlot.end,
-        blockingRange: halfOpenRange(plan.blockingSlot.start, plan.blockingSlot.end),
-        notes: command.notes,
-      });
+        const outcome = await this.repository.createAppointment({
+          idempotencyKey: command.idempotencyKey,
+          requestFingerprint: fingerprintOf(command),
+          pairs: plan.pairs,
+          dealershipId: command.dealershipId,
+          customerId: context.customer.id,
+          vehicleId: context.vehicle.id,
+          serviceTypeId: context.serviceType.id,
+          serviceStartsAt: plan.serviceSlot.start,
+          serviceEndsAt: plan.serviceSlot.end,
+          blockingRange: halfOpenRange(plan.blockingSlot.start, plan.blockingSlot.end),
+          notes: command.notes,
+        });
 
-      switch (outcome.kind) {
-        case 'created':
+        if (outcome.kind === 'created') {
+          this.metrics.appointmentCreated(context.serviceType.code);
           this.logger.log(
             `Booked ${outcome.appointment.id} for ${context.serviceType.code} at ${plan.serviceSlot.start.toISOString()}`,
           );
           return { appointment: outcome.appointment, replayed: false };
+        }
 
-        case 'replayed':
+        if (outcome.kind === 'replayed') {
           return { appointment: outcome.body, replayed: true };
+        }
 
-        case 'exhausted':
-          // Every candidate pair lost a race between the read and the write. The
-          // database, not this service, decided that.
+        if (attempt >= config.BOOKING.PLAN_ATTEMPTS) {
+          // The database, not this service, decided that.
           throw new DomainError(
             DOMAIN_ERROR.SLOT_UNAVAILABLE,
             'That slot was taken while the booking was being made',
-            { desiredStart: command.desiredStart.toISOString() },
+            { desiredStart: command.desiredStart.toISOString(), attempts: attempt },
           );
+        }
       }
     });
   }
@@ -149,7 +157,7 @@ export class BookingServiceImplement implements IBookingService {
       );
     }
 
-    return this.suggestingAlternatives(context, command.desiredStart, async () => {
+    return this.recordingRefusals(context, command.desiredStart, async () => {
       const plan = await this.planSlot({
         context,
         desiredStart: command.desiredStart,
@@ -296,7 +304,7 @@ export class BookingServiceImplement implements IBookingService {
    * fails the original answer is returned untouched — a missing suggestion must
    * never replace the reason.
    */
-  private async suggestingAlternatives<T>(
+  private async recordingRefusals<T>(
     context: ServiceContext,
     desiredStart: Date,
     work: () => Promise<T>,
@@ -304,7 +312,14 @@ export class BookingServiceImplement implements IBookingService {
     try {
       return await work();
     } catch (error) {
-      if (!isDomainError(error) || !WORTH_SUGGESTING.has(error.code)) throw error;
+      if (!isDomainError(error)) throw error;
+
+      // Every refusal this wrapper sees is a calendar or capacity answer, which
+      // is what the metric is for. A spike in one reason is a different page
+      // from a spike in another.
+      this.metrics.bookingConflict(error.code);
+
+      if (!WORTH_SUGGESTING.has(error.code)) throw error;
       throw await this.withAlternatives(error, context, desiredStart);
     }
   }

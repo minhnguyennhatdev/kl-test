@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { DOMAIN_ERROR_STATUS } from '@commons/constants/exception.js';
 import { isDomainError } from '@commons/exceptions/domain.exception.js';
+import { currentContext } from '@commons/modules/correlation/correlation.context.js';
 
 interface ProblemDocument {
   type: string;
@@ -32,6 +33,8 @@ export class DomainExceptionFilter implements ExceptionFilter {
     const response = http.getResponse();
     const request = http.getRequest();
     const problem = this.toProblem(exception, request?.url);
+    const correlationId = currentContext()?.correlationId;
+    if (correlationId) problem.correlationId = correlationId;
 
     if (problem.status >= 500) {
       this.logger.error(

@@ -1,6 +1,8 @@
 import { ConfigModule } from '@nestjs/config';
 import { ClockModule } from '@commons/modules/clock/clock.module.js';
 import { LoggerModule } from '@commons/modules/logger/logger.module.js';
+import { MetricsModule } from '@commons/modules/metrics/metrics.module.js';
+import { OpenApiModule } from '@commons/modules/openapi/openapi.module.js';
 import { PostgresModule } from '@databases/postgres/postgres.module.js';
 
 /**
@@ -16,5 +18,7 @@ export const RootModules = [
 
   // common modules
   LoggerModule,
+  MetricsModule,
+  OpenApiModule,
   ClockModule,
 ];

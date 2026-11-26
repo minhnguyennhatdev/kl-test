@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Kysely, PostgresDialect } from 'kysely';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { FixedClockImplement } from '@commons/modules/clock/implements/fixed-clock.implement.js';
+import { NoopMetricsImplement } from '@commons/modules/metrics/implements/noop-metrics.implement.js';
 import type { DB } from '@databases/postgres/schema.js';
 import { AppointmentRepositoryImplement } from '@modules/scheduling/implements/appointment-repository.implement.js';
 import { AvailabilityRepositoryImplement } from '@modules/scheduling/implements/availability-repository.implement.js';
@@ -176,6 +177,7 @@ describe('browsing availability', () => {
         new AppointmentRepositoryImplement(counted),
         new AvailabilityRepositoryImplement(counted),
         new FixedClockImplement(NOW),
+        new NoopMetricsImplement(),
       );
       await service.search({
         dealershipId: fx.dealershipId,

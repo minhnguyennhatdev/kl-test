@@ -3,6 +3,7 @@ import { DAY_MS, MINUTE_MS } from '@commons/constants/index.js';
 import { DOMAIN_ERROR } from '@commons/constants/exception.js';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
 import { IClock } from '@commons/modules/clock/clock.interface.js';
+import { IMetrics } from '@commons/modules/metrics/metrics.interface.js';
 import { config } from '@configs/configuration.js';
 import { halfOpenRange } from '@databases/postgres/range.js';
 import {
@@ -33,9 +34,19 @@ export class AvailabilityServiceImplement implements IAvailabilityService {
     @Inject(IAvailabilityRepository)
     private readonly calendars: IAvailabilityRepository,
     @Inject(IClock) private readonly clock: IClock,
+    @Inject(IMetrics) private readonly metrics: IMetrics,
   ) {}
 
   async search(query: AvailabilitySearch): Promise<AvailabilityView> {
+    const startedAt = process.hrtime.bigint();
+    try {
+      return await this.searchNow(query);
+    } finally {
+      this.metrics.availabilitySearch(Number(process.hrtime.bigint() - startedAt) / 1e9);
+    }
+  }
+
+  private async searchNow(query: AvailabilitySearch): Promise<AvailabilityView> {
     if (query.principalDealershipId && query.principalDealershipId !== query.dealershipId) {
       throw new DomainError(
         DOMAIN_ERROR.DEALERSHIP_SCOPE_VIOLATION,

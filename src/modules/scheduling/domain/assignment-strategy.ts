@@ -45,9 +45,19 @@ export function orderCandidates(
 }
 
 /**
- * Pairs to attempt, best first. The list is capped because every attempt past
- * the first costs a savepoint and an insert, and a run of conflicts means the
- * slot is genuinely contended rather than one unlucky pair.
+ * Pairs to attempt, best first, capped because every attempt past the first
+ * costs a savepoint and an insert.
+ *
+ * The order is a diagonal walk, not a row-major cross product, and that is not a
+ * detail. Row-major enumerates every bay for the first technician before trying
+ * the second, so a cap of 8 over five technicians and four bays can only ever
+ * reach two of them — the workshop refuses bookings while three technicians sit
+ * idle. `scripts/race.ts` caught exactly that: availability advertised capacity
+ * four and only three of twelve simultaneous bookings got in.
+ *
+ * Walking the diagonal makes the first `min(technicians, bays)` attempts a
+ * perfect matching — every technician and every bay used once — so the cap stops
+ * being a cap on the workforce.
  */
 export function candidatePairs(
   technicians: readonly ResourceCandidate[],
@@ -55,10 +65,14 @@ export function candidatePairs(
   limit = 8,
 ): CandidatePair[] {
   const pairs: CandidatePair[] = [];
-  for (const technician of technicians) {
-    for (const bay of bays) {
-      if (pairs.length >= limit) return pairs;
-      pairs.push({ technicianId: technician.id, serviceBayId: bay.id });
+  if (technicians.length === 0 || bays.length === 0) return pairs;
+
+  for (let offset = 0; offset < bays.length && pairs.length < limit; offset += 1) {
+    for (let index = 0; index < technicians.length && pairs.length < limit; index += 1) {
+      pairs.push({
+        technicianId: technicians[index].id,
+        serviceBayId: bays[(index + offset) % bays.length].id,
+      });
     }
   }
   return pairs;

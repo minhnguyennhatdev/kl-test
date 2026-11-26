@@ -25,7 +25,7 @@ computer enforces.
 | **M2 — pure domain layer** | ✅ interval algebra, opening hours and DST, qualification, status machine, booking policy — 102 tests in ~200ms |
 | **M3 — booking write path** | ✅ candidate resolution, assignment strategy, `SAVEPOINT` retry, idempotency, problem+json |
 | **M4 — availability and lifecycle** | ✅ advisory reads in a fixed number of queries, reschedule, cancel, 409s carrying alternatives, deadlock handling |
-| M5 — observability, OpenAPI, harness, video | ⬜ |
+| **M5 — observability, contract, demo** | ✅ correlation ids, Prometheus metrics, OpenAPI generated from the Zod schemas, a one-file harness and a committed race proof |
 
 Full plan, including the 36-scenario test matrix and the cut lines:
 [`docs/build-plan.md`](docs/build-plan.md).
@@ -82,9 +82,14 @@ src/
 ├── commons/                 cross-cutting; knows about no feature
 │   ├── constants/           time constants, SQLSTATEs, the error-code catalogue
 │   ├── exceptions/          DomainError
+│   ├── filters/             problem+json
+│   ├── interceptors/        RED metrics, labelled by route pattern
 │   └── modules/
 │       ├── clock/           IClock + implements/ (system, fixed)
-│       └── logger/          SystemLogger (Pino)
+│       ├── correlation/     AsyncLocalStorage request context
+│       ├── logger/          SystemLogger (Pino)
+│       ├── metrics/         IMetrics + implements/ (prometheus, noop)
+│       └── openapi/         generated contract, and the demo harness route
 ├── configs/
 │   ├── configuration.ts     frozen `config`, Zod-validated at import
 │   ├── root.config.ts       RootModules
@@ -98,13 +103,20 @@ src/
 │   └── scheduling/          the feature
 │       ├── scheduling.module.ts
 │       └── domain/          pure rules — no Nest, no I/O, no clock reads
-└── cli/                     migrate and seed, compiled so they ship in the image
+└── cli/                     migrate, seed, openapi — compiled so they ship in the image
 
 migrations/                  plain forward-only SQL. 0004 holds the invariant
-test/
-├── integration/             *.int-spec.ts — real PostgreSQL via Testcontainers
-└── support/                 container bootstrap and fixtures
-docs/adr/                    why, not what
+tests/                       mirrors src/ path for path
+├── *.spec.ts                unit and property — no Docker, ~300ms
+├── *.int-spec.ts            real PostgreSQL via Testcontainers
+└── support/                 container bootstrap, fixtures, service wiring
+scripts/race.ts              the committed concurrency proof
+harness/index.html           one-file demo client, served at /harness
+docs/
+├── system-design.md         the narrative
+├── ai-collaboration.md      dated log, written while building
+├── api/openapi.json         generated; a test fails if it drifts
+└── adr/                     why, not what
 ```
 
 The layout, the naming and the dependency-injection idiom follow the house kit,
@@ -223,6 +235,36 @@ A vehicle clash deliberately gets no alternatives: availability knows about
 technicians and bays, not about where that car already is, so anything it
 suggested could fail for the same reason.
 
+### Seeing it work
+
+`docker compose up --build`, then:
+
+| | |
+|---|---|
+| <http://localhost:3000/harness> | A deliberately plain client — browse, book, watch a conflict, cancel. Served by the API, so no build step and no CORS. Open two tabs and book the same slot in both. |
+| <http://localhost:3000/openapi.json> | The contract, generated from the schemas that validate requests. |
+| `npm run race` | The committed concurrency proof. |
+
+```
+  24 simultaneous bookings for 2026-11-27T11:00:00.000Z
+  availability says capacity is 4
+
+  201 booked    4
+  409 refused   20
+                  20 × no-bay-available
+  wall clock    645 ms
+
+  PASSED
+    - winners matched the advertised capacity exactly
+    - the database holds no double-booked technician, bay or vehicle
+    - 20 losers were told why, in machine-readable form
+```
+
+It asks the **database** whether anything is double-booked, not the service that
+just wrote to it, and exits non-zero if the answer is wrong — so it is a test you
+can re-run, not a demo that was rehearsed. It found three real bugs while this was
+being built.
+
 ### Moving and cancelling
 
 A reschedule is a single `UPDATE` — the appointment keeps its id, so a booking
@@ -253,6 +295,34 @@ The split that matters is 422 against 409: one is permanent, the other is worth
 retrying. A client that cannot tell them apart either gives up too early or
 retries forever.
 
+## Running it
+
+Logs are Pino JSON to stdout. Every line emitted while handling a request carries
+its `correlationId` and `dealershipId` — through `AsyncLocalStorage`, so no call
+site has to pass one — and customer name, email and phone are redacted once at the
+root logger rather than at each call site. The id is accepted from the caller,
+echoed in `x-correlation-id` and repeated in every problem+json body, so a failing
+cURL ties straight to its log lines.
+
+`GET /metrics` serves Prometheus. RED on every route, labelled with the route
+*pattern* rather than the URL — an appointment id in a label is one time series per
+booking, which is how instrumentation takes out its own monitoring — plus the
+numbers someone on call would page on:
+
+| Metric | What a change in it means |
+|---|---|
+| `booking_conflicts_total{reason}` | `slot-unavailable` climbing means availability is going stale; `no-bay-available` means one resource is hot. Different pages. |
+| `appointments_created_total{service_type}` | the business number. |
+| `availability_search_duration_seconds` | the read path, the one customers feel. |
+| `bay_utilisation_ratio{dealership}` | sold bay-minutes over sellable bay-minutes, per dealership, computed in *its* time zone. |
+
+`/healthz` has no dependencies — restarting the container cannot fix PostgreSQL.
+`/readyz` reports the connection *and pending migrations*, which is only
+meaningful because the application never migrates itself: a replica ahead of the
+schema refuses traffic instead of failing bookings.
+
+Full narrative: [`docs/system-design.md`](docs/system-design.md).
+
 ## Known limitations
 
 Named here rather than left to be discovered.
@@ -264,6 +334,7 @@ Named here rather than left to be discovered.
 | **Outbox relay** | Events are written transactionally; nothing publishes them yet. The table is the seam. |
 | **F1 — bulk reassignment** | A technician calling in sick is modelled as a blackout, which makes new bookings avoid them. Moving their existing appointments is not implemented. |
 | **Auth** | A header principal carries the dealership scope (ASM-13). The OIDC seam exists; it is not wired. |
+| **Tracing** | No OpenTelemetry. Deliberately cut, with the reasoning in [ADR 0006](docs/adr/0006-generated-contract-and-cut-tracing.md); the seam is one interceptor. |
 | **Idempotency-key retention** | Keys accumulate. A cleanup job is noted, not written. |
 
 ## Technology choices
@@ -277,7 +348,8 @@ Named here rather than left to be discovered.
 | **Zod** | One schema for runtime validation, TypeScript types and the eventual OpenAPI document, via Nest's `StandardSchemaValidationPipe`. |
 | **Luxon** | Opening hours are dealership-local wall-clock times; instants are UTC. Durations are added in absolute time, so a two-hour job across a DST boundary occupies two real hours. |
 | **Vitest + Testcontainers** | The invariant under test *is* a PostgreSQL feature. An in-memory fake or a mocked repository would assert nothing. |
-| **Pino, Prometheus, OpenTelemetry** | Self-hosted and vendor-neutral. The generated scaffold's hosted telemetry module was removed deliberately. |
+| **Pino and Prometheus** | Self-hosted and vendor-neutral; the scaffold's hosted telemetry module was removed deliberately. OpenTelemetry was planned and [cut](docs/adr/0006-generated-contract-and-cut-tracing.md): for one service and one database, a correlation id answers the same questions at a tenth of the weight. |
+| **OpenAPI from Zod, not `@nestjs/swagger`** | The first-party package builds the document from `@ApiProperty()` decorators on DTO classes, and this project has none — validation is Zod. It would mean a second description of every payload beside the real one. Generating from the live schemas makes a mismatch a compile error. |
 
 ## Assumptions
 

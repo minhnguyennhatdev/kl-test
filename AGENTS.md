@@ -37,9 +37,10 @@ The Unified Service Scheduler: resource-constrained appointment booking for a
 dealership service department. See `docs/` for the build plan, assumptions and ADRs.
 
 `@nestjs/observe` was removed from the generated scaffold. Observability here is
-self-hosted and vendor-neutral — Pino to stdout, Prometheus metrics, OpenTelemetry
-traces — because the assessment asks for an observability *strategy* that a reviewer
-can run locally without signing up for a service.
+self-hosted and vendor-neutral — Pino to stdout with a correlation id on every
+line, and Prometheus metrics at `/metrics` — because the assessment asks for an
+observability *strategy* a reviewer can run locally without signing up for a
+service. OpenTelemetry was planned and deliberately cut; see ADR 0006.
 
 ### Rules that are not negotiable
 

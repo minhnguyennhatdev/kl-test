@@ -14,26 +14,35 @@ export const availabilityQuerySchema = z.object({
 
 export type AvailabilityQueryDto = z.infer<typeof availabilityQuerySchema>;
 
-export interface AvailabilitySlotView {
-  startsAt: string;
-  endsAt: string;
-  technicians: number;
-  serviceBays: number;
-  capacity: number;
-}
+export const availabilitySlotViewSchema = z.object({
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  technicians: z.number().int(),
+  serviceBays: z.number().int(),
+  /** How many such appointments could be booked at once — the binding resource. */
+  capacity: z.number().int(),
+});
 
-export interface AvailabilityView {
-  dealershipId: string;
-  timezone: string;
-  serviceType: { code: string; name: string; durationMinutes: number };
-  window: { from: string; to: string };
-  granularityMinutes: number;
+export type AvailabilitySlotView = z.infer<typeof availabilitySlotViewSchema>;
+
+export const availabilityViewSchema = z.object({
+  dealershipId: z.guid(),
+  timezone: z.string(),
+  serviceType: z.object({
+    code: z.string(),
+    name: z.string(),
+    durationMinutes: z.number().int(),
+  }),
+  window: z.object({ from: z.iso.datetime(), to: z.iso.datetime() }),
+  granularityMinutes: z.number().int(),
   /**
    * Advisory. A slot listed here can still lose a race at `POST /appointments`,
    * which is the only authority on whether a booking is legal.
    */
-  slots: AvailabilitySlotView[];
-}
+  slots: z.array(availabilitySlotViewSchema),
+});
+
+export type AvailabilityView = z.infer<typeof availabilityViewSchema>;
 
 export function toSlotView(slot: AvailableSlot): AvailabilitySlotView {
   return {

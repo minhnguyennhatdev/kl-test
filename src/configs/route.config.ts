@@ -13,6 +13,11 @@ export const ROUTER = {
     READINESS: 'readyz',
   },
 
+  /** Operational and contract surfaces. Not part of the versioned API. */
+  METRICS: 'metrics',
+  OPENAPI: 'openapi.json',
+  HARNESS: 'harness',
+
   APPOINTMENTS: {
     default: 'appointments',
     CANCELLATION: ':id/cancellation',
@@ -24,4 +29,10 @@ export const ROUTER = {
 };
 
 /** Paths that must answer without the global prefix. */
-export const UNPREFIXED_ROUTES = [ROUTER.HEALTH.LIVENESS, ROUTER.HEALTH.READINESS];
+export const UNPREFIXED_ROUTES = [
+  ROUTER.HEALTH.LIVENESS,
+  ROUTER.HEALTH.READINESS,
+  ROUTER.METRICS,
+  ROUTER.OPENAPI,
+  ROUTER.HARNESS,
+];

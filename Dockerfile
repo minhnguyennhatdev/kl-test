@@ -19,6 +19,9 @@ COPY --from=build /app/package.json ./package.json
 # Migrations ship with the image: the readiness probe refuses traffic until the
 # schema this build depends on is present.
 COPY --from=build /app/migrations ./migrations
+# The demo client is served by the API itself, so it is same-origin and needs
+# neither a build step nor CORS.
+COPY --from=build /app/harness ./harness
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main"]

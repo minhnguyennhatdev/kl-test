@@ -1,25 +1,55 @@
-import type { AppointmentStatus } from '@modules/scheduling/domain/appointment-status.js';
+import { z } from 'zod';
+import { APPOINTMENT_STATUSES } from '@modules/scheduling/domain/appointment-status.js';
 
-export interface AppointmentView {
-  id: string;
-  dealershipId: string;
-  status: AppointmentStatus;
-  customer: { id: string; fullName: string };
-  vehicle: { id: string; vin: string; make: string; model: string };
-  serviceType: { code: string; name: string; durationMinutes: number };
-  technician: { id: string; fullName: string };
-  serviceBay: { id: string; name: string };
-  serviceStartsAt: string;
-  serviceEndsAt: string;
+/**
+ * The response contract, as a schema rather than an interface, because the
+ * OpenAPI document is generated from it and `AppointmentView` is `z.infer` of it.
+ * Changing one without the other is a compile error, which is the only kind of
+ * "the spec matches the code" guarantee worth having.
+ */
+export const appointmentViewSchema = z.object({
+  id: z.guid(),
+  dealershipId: z.guid(),
+  status: z.enum(APPOINTMENT_STATUSES),
+  customer: z.object({ id: z.guid(), fullName: z.string() }),
+  vehicle: z.object({
+    id: z.guid(),
+    vin: z.string(),
+    make: z.string(),
+    model: z.string(),
+  }),
+  serviceType: z.object({
+    code: z.string(),
+    name: z.string(),
+    durationMinutes: z.number().int(),
+  }),
+  technician: z.object({ id: z.guid(), fullName: z.string() }),
+  serviceBay: z.object({ id: z.guid(), name: z.string() }),
+  serviceStartsAt: z.iso.datetime(),
+  serviceEndsAt: z.iso.datetime(),
   /** End of the blocking range: the service plus the dealership's turnaround. */
-  resourcesHeldUntil: string;
-  createdAt: string;
-}
+  resourcesHeldUntil: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+});
+
+export type AppointmentView = z.infer<typeof appointmentViewSchema>;
+
+export const appointmentListSchema = z.object({
+  appointments: z.array(appointmentViewSchema),
+});
+
+export const rescheduleResultSchema = z.object({
+  appointment: appointmentViewSchema,
+  movedFrom: z.object({
+    serviceStartsAt: z.iso.datetime(),
+    serviceEndsAt: z.iso.datetime(),
+  }),
+});
 
 export interface AppointmentViewSource {
   id: string;
   dealership_id: string;
-  status: AppointmentStatus;
+  status: (typeof APPOINTMENT_STATUSES)[number];
   customer_id: string;
   customer_name: string;
   vehicle_id: string;

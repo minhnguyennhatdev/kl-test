@@ -22,6 +22,8 @@ const envSchema = z.object({
   BOOKING_MIN_LEAD_MINUTES: z.coerce.number().int().nonnegative().default(120),
   BOOKING_HORIZON_DAYS: z.coerce.number().int().positive().default(90),
   BOOKING_MAX_CANDIDATE_PAIRS: z.coerce.number().int().positive().default(8),
+  BOOKING_LOCK_TIMEOUT_MS: z.coerce.number().int().positive().default(500),
+  BOOKING_PLAN_ATTEMPTS: z.coerce.number().int().positive().default(3),
   AVAILABILITY_GRANULARITY_MINUTES: z.coerce.number().int().positive().default(30),
   AVAILABILITY_MAX_WINDOW_DAYS: z.coerce.number().int().positive().default(14),
   AVAILABILITY_ALTERNATIVES: z.coerce.number().int().nonnegative().default(3),
@@ -61,6 +63,12 @@ export const config = Object.freeze({
     // Every attempt past the first costs a savepoint and an insert. A feasible
     // pair beyond this cap is never tried — see “Known limitations” in README.md.
     MAX_CANDIDATE_PAIRS: env.BOOKING_MAX_CANDIDATE_PAIRS,
+    // How long one insert may wait on a contended slot before giving up and
+    // trying the next technician. Must stay well under the statement timeout.
+    LOCK_TIMEOUT_MS: env.BOOKING_LOCK_TIMEOUT_MS,
+    // How many times a booking may re-read candidates after losing every pair
+    // it had. Each pass is a fresh look at a workshop that has moved on.
+    PLAN_ATTEMPTS: env.BOOKING_PLAN_ATTEMPTS,
   },
 
   AVAILABILITY: {

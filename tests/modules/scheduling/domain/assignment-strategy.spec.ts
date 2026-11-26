@@ -72,6 +72,40 @@ describe('candidatePairs', () => {
     expect(candidatePairs(many, many, 8)).toHaveLength(8);
   });
 
+  it('spends the cap on distinct resources rather than on one technician', () => {
+    // Five technicians, four bays, cap of eight. Row-major order would reach
+    // only the first two technicians and refuse bookings while three sat idle;
+    // scripts/race.ts caught that in a real run.
+    const technicians = Array.from({ length: 5 }, (_, i) => candidate(`t${i}`, 0));
+    const bays = Array.from({ length: 4 }, (_, i) => candidate(`b${i}`, 0));
+
+    const pairs = candidatePairs(technicians, bays, 8);
+
+    expect(new Set(pairs.map((pair) => pair.technicianId)).size).toBe(5);
+    expect(new Set(pairs.map((pair) => pair.serviceBayId)).size).toBe(4);
+  });
+
+  it('opens with a perfect matching: no resource used twice', () => {
+    const technicians = Array.from({ length: 4 }, (_, i) => candidate(`t${i}`, 0));
+    const bays = Array.from({ length: 4 }, (_, i) => candidate(`b${i}`, 0));
+
+    const opening = candidatePairs(technicians, bays, 8).slice(0, 4);
+
+    expect(new Set(opening.map((pair) => pair.technicianId)).size).toBe(4);
+    expect(new Set(opening.map((pair) => pair.serviceBayId)).size).toBe(4);
+  });
+
+  it('never repeats a pair', () => {
+    const technicians = Array.from({ length: 3 }, (_, i) => candidate(`t${i}`, 0));
+    const bays = Array.from({ length: 3 }, (_, i) => candidate(`b${i}`, 0));
+
+    const pairs = candidatePairs(technicians, bays, 9);
+    const unique = new Set(pairs.map((pair) => `${pair.technicianId}/${pair.serviceBayId}`));
+
+    expect(unique.size).toBe(pairs.length);
+    expect(pairs).toHaveLength(9);
+  });
+
   it('returns nothing when either side is empty', () => {
     expect(candidatePairs([], [candidate('b1', 0)])).toEqual([]);
     expect(candidatePairs([candidate('t1', 0)], [])).toEqual([]);

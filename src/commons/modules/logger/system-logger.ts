@@ -1,5 +1,6 @@
 import { Injectable, type LoggerService } from '@nestjs/common';
 import pino, { type Logger } from 'pino';
+import { currentContext } from '@commons/modules/correlation/correlation.context.js';
 import { config } from '@configs/configuration.js';
 
 /**
@@ -11,6 +12,9 @@ function createRootLogger(): Logger {
   return pino({
     level: config.LOG_LEVEL,
     base: { service: config.SERVICE },
+    // Every line emitted while handling a request carries its correlation id,
+    // without any call site having to pass one.
+    mixin: () => ({ ...currentContext() }),
     redact: {
       paths: [
         'customer.fullName',

@@ -345,12 +345,20 @@ describe('booking a service appointment', () => {
         to: at('10:00'),
       });
 
-      const outcome = await repository.createAppointment(
-        await createInput([{ technicianId: fx.technicians.dave, serviceBayId: fx.bays.one }]),
-      );
+      const input = await createInput([
+        { technicianId: fx.technicians.dave, serviceBayId: fx.bays.one },
+      ]);
+      const outcome = await repository.createAppointment(input);
 
       expect(outcome.kind).toBe('exhausted');
       expect(await countAppointments()).toBe(1);
+
+      // The key must go back with the booking it was guarding. Leaving it
+      // claimed would refuse the caller's own legitimate retry for ever.
+      const { rows } = await db.pool.query('SELECT key FROM idempotency_key WHERE key = $1', [
+        input.idempotencyKey,
+      ]);
+      expect(rows).toHaveLength(0);
     });
 
     it('G2 · recovers from a conflict and books the next pair in the same transaction', async () => {

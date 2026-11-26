@@ -3,6 +3,7 @@ import { type Kysely, type Transaction, sql } from 'kysely';
 import { DOMAIN_ERROR } from '@commons/constants/exception.js';
 import { PG_ERROR } from '@commons/constants/index.js';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
+import { config } from '@configs/configuration.js';
 import { POSTGRES_PROVIDER } from '@databases/postgres/postgres.providers.js';
 import type { DB } from '@databases/postgres/schema.js';
 import type { CandidatePair } from '@modules/scheduling/domain/assignment-strategy.js';
@@ -72,6 +73,24 @@ function pgErrorOf(error: unknown): { code?: string; constraint?: string } {
  * is genuinely contended and the caller deserves an answer rather than a stall.
  */
 const DEADLOCK_RETRIES = 3;
+
+/**
+ * Failures inside a candidate attempt that mean "this pair, not this booking".
+ * Both leave the transaction recoverable from its savepoint, so the next
+ * technician and bay can be tried.
+ */
+const PAIR_FAILURES: ReadonlySet<string> = new Set([
+  PG_ERROR.EXCLUSION_VIOLATION,
+  PG_ERROR.LOCK_NOT_AVAILABLE,
+]);
+
+/**
+ * Running out of candidate pairs is an answer, not a failure — but it has to
+ * leave the transaction rolled back, because the idempotency key was claimed
+ * inside it. Returning the answer normally commits the claim, and the caller's
+ * own legitimate retry is then refused for ever as already in flight.
+ */
+class CandidatesExhausted extends Error {}
 
 @Injectable()
 export class AppointmentRepositoryImplement implements IAppointmentRepository {
@@ -310,8 +329,21 @@ export class AppointmentRepositoryImplement implements IAppointmentRepository {
    * replays its stored response instead of booking a second time.
    */
   async createAppointment(input: CreateAppointmentInput): Promise<CreateAppointmentOutcome> {
-    const outcome = await this.retryingDeadlocks(() =>
+    try {
+      return await this.createAppointmentOnce(input);
+    } catch (error) {
+      if (error instanceof CandidatesExhausted) return { kind: 'exhausted' };
+      throw error;
+    }
+  }
+
+  private async createAppointmentOnce(
+    input: CreateAppointmentInput,
+  ): Promise<CreateAppointmentOutcome> {
+    const outcome = await this.retryingLostRaces(() =>
       this.db.transaction().execute(async (trx) => {
+        await this.boundLockWait(trx);
+
         const claimed = await trx
           .insertInto('idempotency_key')
           .values({
@@ -327,9 +359,7 @@ export class AppointmentRepositoryImplement implements IAppointmentRepository {
         }
 
         const appointmentId = await this.insertFirstFreePair(trx, input);
-        if (!appointmentId) {
-          return { kind: 'exhausted' } satisfies CreateAppointmentOutcome;
-        }
+        if (!appointmentId) throw new CandidatesExhausted();
 
         await this.recordEvent(trx, {
           appointmentId,
@@ -383,10 +413,23 @@ export class AppointmentRepositoryImplement implements IAppointmentRepository {
    * savepoint is here for the same reason as in the insert path.
    */
   async reschedule(input: RescheduleAppointmentInput): Promise<RescheduleAppointmentOutcome> {
-    const outcome = await this.retryingDeadlocks(() =>
+    try {
+      return await this.rescheduleOnce(input);
+    } catch (error) {
+      if (error instanceof CandidatesExhausted) return { kind: 'exhausted' };
+      throw error;
+    }
+  }
+
+  private async rescheduleOnce(
+    input: RescheduleAppointmentInput,
+  ): Promise<RescheduleAppointmentOutcome> {
+    const outcome = await this.retryingLostRaces(() =>
       this.db.transaction().execute(async (trx) => {
+        await this.boundLockWait(trx);
+
         const moved = await this.updateFirstFreePair(trx, input);
-        if (!moved) return { kind: 'exhausted' } satisfies RescheduleAppointmentOutcome;
+        if (!moved) throw new CandidatesExhausted();
 
         await this.recordEvent(trx, {
           appointmentId: input.appointmentId,
@@ -420,17 +463,45 @@ export class AppointmentRepositoryImplement implements IAppointmentRepository {
     return outcome ?? { kind: 'exhausted' };
   }
 
-  /** Runs the work again if Postgres chose it as a deadlock victim. */
-  private async retryingDeadlocks<T>(work: () => Promise<T>): Promise<T | undefined> {
+  /**
+   * Both ways a write can lose a race to the database itself rather than to a
+   * committed row. `undefined` means "give up and answer that the slot is gone".
+   */
+  private async retryingLostRaces<T>(work: () => Promise<T>): Promise<T | undefined> {
     for (let attempt = 0; attempt <= DEADLOCK_RETRIES; attempt += 1) {
       try {
         return await work();
       } catch (error) {
-        if (pgErrorOf(error).code !== PG_ERROR.DEADLOCK_DETECTED) throw error;
+        const code = pgErrorOf(error).code;
+
+        // The statement budget went entirely on waiting for a contended slot.
+        // That is a lost race, not a fault; retrying would only spend more of
+        // someone else's budget on the same queue.
+        if (code === PG_ERROR.QUERY_CANCELED) {
+          this.logger.warn('Timed out waiting for a contended slot');
+          return undefined;
+        }
+
+        if (code !== PG_ERROR.DEADLOCK_DETECTED) throw error;
         this.logger.warn(`Deadlocked while writing an appointment; attempt ${attempt + 1}`);
+        // A little jitter, so the transactions that just deadlocked do not line
+        // up and do it again.
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * 25));
       }
     }
     return undefined;
+  }
+
+  /**
+   * Waiting is the wrong instinct here. An insert that blocks on another
+   * booking's uncommitted row is queuing for one technician while four others
+   * may be free, and without a bound it spends the whole statement timeout doing
+   * it — which is how a contended slot turned into a 500 rather than a 409.
+   * A short lock timeout turns that wait into `55P03`, which the candidate loop
+   * reads as "try the next pair".
+   */
+  private async boundLockWait(trx: Transaction<DB>): Promise<void> {
+    await sql`SET LOCAL lock_timeout = ${sql.lit(config.BOOKING.LOCK_TIMEOUT_MS)}`.execute(trx);
   }
 
   async cancel(input: {
@@ -656,12 +727,16 @@ export class AppointmentRepositoryImplement implements IAppointmentRepository {
         await sql`RELEASE SAVEPOINT candidate_attempt`.execute(trx);
         return id;
       } catch (error) {
-        await sql`ROLLBACK TO SAVEPOINT candidate_attempt`.execute(trx);
         const pgError = pgErrorOf(error);
 
-        if (pgError.code !== PG_ERROR.EXCLUSION_VIOLATION) {
+        // Anything else — a deadlock above all — has already killed the whole
+        // transaction, so there is no savepoint left to roll back to and
+        // attempting one would replace the real error with a confusing 25P02.
+        if (!pgError.code || !PAIR_FAILURES.has(pgError.code)) {
           throw error;
         }
+
+        await sql`ROLLBACK TO SAVEPOINT candidate_attempt`.execute(trx);
 
         // E3. The vehicle clashes whichever technician and bay are tried, so
         // there is nothing to retry — answer immediately.

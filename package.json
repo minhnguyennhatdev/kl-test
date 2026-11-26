@@ -17,6 +17,8 @@
     "lint": "oxlint --type-aware src/ tests/",
     "db:migrate": "tsx src/cli/migrate.ts",
     "db:seed": "tsx src/cli/seed.ts",
+    "openapi": "tsx src/cli/openapi.ts",
+    "race": "tsx scripts/race.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
