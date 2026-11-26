@@ -1,13 +1,8 @@
 import pg from 'pg';
-import { runMigrations } from '../database/migrator.js';
+import { config } from '@configs/configuration.js';
+import { runMigrations } from '@databases/postgres/migrator.js';
 
-const url = process.env.DATABASE_URL;
-if (!url) {
-  console.error('DATABASE_URL is not set');
-  process.exit(1);
-}
-
-const pool = new pg.Pool({ connectionString: url });
+const pool = new pg.Pool({ connectionString: config.POSTGRES.URI });
 try {
   const applied = await runMigrations(pool);
   console.log(applied.length ? `Applied:\n  ${applied.join('\n  ')}` : 'Already up to date.');

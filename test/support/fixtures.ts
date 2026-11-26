@@ -1,6 +1,6 @@
 import pg from 'pg';
-import { halfOpenRange } from '../../src/database/range.js';
-import type { AppointmentStatus } from '../../src/database/schema.js';
+import { halfOpenRange } from '@databases/postgres/range.js';
+import type { AppointmentStatus } from '@databases/postgres/schema.js';
 
 export interface Fixtures {
   dealershipId: string;

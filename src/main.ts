@@ -1,20 +1,20 @@
 import { NestFactory } from '@nestjs/core';
 import { NestNodeApplication, NodeAdapter } from '@nestjs/platform-node';
-import { AppModule } from './app.module.js';
-import { appEnv } from './config/env.js';
-import { PinoLoggerService, createRootLogger } from './common/logging/pino.logger.js';
+import { AppModule } from '@app';
+import appConfig from '@configs/app.config.js';
+import { config } from '@configs/configuration.js';
+import { SystemLogger } from '@commons/modules/logger/system-logger.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestNodeApplication>(AppModule, new NodeAdapter(), {
     bufferLogs: true,
   });
 
-  const env = appEnv();
-  app.useLogger(new PinoLoggerService(createRootLogger(env)));
-  // Lets Nest drain in-flight requests and close the pool before the process exits.
-  app.enableShutdownHooks();
+  app.useLogger(app.get(SystemLogger));
 
-  await app.listen(env.PORT, '0.0.0.0');
+  await appConfig(app);
+
+  await app.listen(config.PORT, '0.0.0.0');
 }
 
 await bootstrap();

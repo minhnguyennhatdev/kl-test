@@ -18,6 +18,26 @@
     "skipLibCheck": true,
     "strict": true,
     "strictPropertyInitialization": false,
-    "types": ["vitest/globals", "node"]
+    "types": [
+      "vitest/globals",
+      "node"
+    ],
+    "paths": {
+      "@app": [
+        "./src/app.module.ts"
+      ],
+      "@commons/*": [
+        "./src/commons/*"
+      ],
+      "@configs/*": [
+        "./src/configs/*"
+      ],
+      "@databases/*": [
+        "./src/databases/*"
+      ],
+      "@modules/*": [
+        "./src/modules/*"
+      ]
+    }
   }
 }

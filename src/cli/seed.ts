@@ -1,12 +1,7 @@
 import { DateTime } from 'luxon';
 import pg from 'pg';
-import { halfOpenRange } from '../database/range.js';
-
-const url = process.env.DATABASE_URL;
-if (!url) {
-  console.error('DATABASE_URL is not set');
-  process.exit(1);
-}
+import { config } from '@configs/configuration.js';
+import { halfOpenRange } from '@databases/postgres/range.js';
 
 // Fixed ids so demos, cURL examples and the video script stay stable across reseeds.
 const ID = {
@@ -40,7 +35,7 @@ const ID = {
 const TZ = 'Europe/London';
 const SHIFT_HORIZON_DAYS = 60;
 
-const pool = new pg.Pool({ connectionString: url });
+const pool = new pg.Pool({ connectionString: config.POSTGRES.URI });
 const client = await pool.connect();
 
 try {

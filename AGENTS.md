@@ -48,8 +48,9 @@ can run locally without signing up for a service.
   double-booked technician, bay or vehicle unrepresentable. Never "fix" a 23P01 by
   removing a constraint, and never add a write path that bypasses them.
 - **Ranges are half-open `[start, end)`.** Back-to-back bookings must not collide.
-- **Nothing reads the system clock directly.** Inject `CLOCK` (`src/common/time/clock.ts`).
-- **`src/scheduling/domain` stays pure**: no Nest decorators, no I/O, no clock
+- **Nothing reads the system clock directly.** Inject `IClock`
+  (`@commons/modules/clock/clock.interface.js`).
+- **`src/modules/scheduling/domain` stays pure**: no Nest decorators, no I/O, no clock
   reads, and imports from `common/errors` and `common/time` only. It is tested
   without Docker in milliseconds, and that is only possible while it stays pure.
 - **Retrying a candidate resource after a 23P01 needs a `SAVEPOINT`.** A constraint
@@ -60,10 +61,23 @@ can run locally without signing up for a service.
 
 ### Structure
 
-Feature modules at the root (`scheduling/`, `health/`), with layers inside the
-module that has them; `common/`, `config/` and `database/` hold the cross-cutting
-pieces. See [ADR 0001](docs/adr/0001-layering.md). Put a new feature in its own
-folder with its own `*.module.ts` rather than extending `scheduling/`.
+The layout follows the house kit, `minhnguyennhatdev/NESTJS-KIT`: `commons/`,
+`configs/`, `databases/<engine>/`, `modules/<feature>/`. See
+[ADR 0001](docs/adr/0001-layering.md). Follow it rather than inventing a variant:
+
+- A new feature is `src/modules/<feature>/` with its own `<feature>.module.ts`,
+  registered in the `FeatureModules` array in `app.module.ts`.
+- A service is an `I<Name>Service` interface plus a `Symbol` of the same name in
+  `<feature>.interface.ts`, a `Provider` in `<feature>.service.ts`, and the class
+  in `implements/<name>-service.implement.ts`. `commons/modules/clock` is the
+  worked example.
+- Route paths live in `configs/route.config.ts` as `ROUTER`. A controller never
+  carries a path literal.
+- Anything global (pipes, interceptors, prefix) goes in `configs/app.config.ts`,
+  not in `main.ts`.
+- Imports use `@app`, `@commons/*`, `@configs/*`, `@databases/*`, `@modules/*`,
+  and carry the `.js` extension because this project is ESM. `tsc-alias` rewrites
+  them at build time, which is why `build` is two steps.
 
 ### Tests
 

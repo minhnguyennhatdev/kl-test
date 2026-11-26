@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
-import { CommonModule } from './common/common.module.js';
-import { AppConfigModule } from './config/config.module.js';
-import { DatabaseModule } from './database/database.module.js';
-import { HealthModule } from './health/health.module.js';
-import { SchedulingModule } from './scheduling/scheduling.module.js';
+import { RootModules } from '@configs/root.config.js';
+import { HealthModule } from '@modules/health/health.module.js';
+import { SchedulingModule } from '@modules/scheduling/scheduling.module.js';
+
+const FeatureModules = [SchedulingModule, HealthModule];
 
 @Module({
-  imports: [AppConfigModule, CommonModule, DatabaseModule, SchedulingModule, HealthModule],
+  imports: [...RootModules, ...FeatureModules],
 })
 export class AppModule {}

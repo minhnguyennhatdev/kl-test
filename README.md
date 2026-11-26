@@ -77,28 +77,44 @@ runs migrations as a one-shot service that must complete before the API starts.
 
 ```
 src/
-├── common/          cross-cutting: domain errors, Pino logger, the Clock port
-├── config/          Zod-validated environment, fails fast at boot
-├── database/        Kysely instance, schema types, migrator, range helpers
-├── health/          liveness and readiness
-├── scheduling/      the feature module
-│   ├── scheduling.module.ts
-│   ├── domain/          pure rules — no Nest, no I/O, no clock reads
-│   ├── application/     use cases, transactions, idempotency           [M3]
-│   ├── infrastructure/  Kysely repositories, outbox                    [M3]
-│   └── dto/             Zod schemas: validation + types + OpenAPI      [M3]
-└── cli/             migrate and seed, compiled so they ship in the image
+├── app.module.ts            RootModules + FeatureModules
+├── main.ts                  bootstrap → useLogger → appConfig → listen
+├── commons/                 cross-cutting; knows about no feature
+│   ├── constants/           time constants, SQLSTATEs, the error-code catalogue
+│   ├── exceptions/          DomainError
+│   └── modules/
+│       ├── clock/           IClock + implements/ (system, fixed)
+│       └── logger/          SystemLogger (Pino)
+├── configs/
+│   ├── configuration.ts     frozen `config`, Zod-validated at import
+│   ├── root.config.ts       RootModules
+│   ├── app.config.ts        global prefix, shutdown hooks
+│   └── route.config.ts      ROUTER — every path in one place
+├── databases/
+│   └── postgres/            postgres.module · postgres.providers
+│                            schema · migrator · range
+├── modules/
+│   ├── health/              liveness and readiness
+│   └── scheduling/          the feature
+│       ├── scheduling.module.ts
+│       └── domain/          pure rules — no Nest, no I/O, no clock reads
+└── cli/                     migrate and seed, compiled so they ship in the image
 
-migrations/          plain forward-only SQL. 0004 holds the invariant
+migrations/                  plain forward-only SQL. 0004 holds the invariant
 test/
-├── integration/     *.int-spec.ts — real PostgreSQL via Testcontainers
-└── support/         container bootstrap and fixtures
-docs/adr/            why, not what
+├── integration/             *.int-spec.ts — real PostgreSQL via Testcontainers
+└── support/                 container bootstrap and fixtures
+docs/adr/                    why, not what
 ```
 
-Feature modules at the root, layers inside the module that has them — Nest's own
-convention, with the dependency rule that keeps the domain testable without Docker.
-See [ADR 0001](docs/adr/0001-layering.md).
+The layout, the naming and the dependency-injection idiom follow the house kit,
+[`minhnguyennhatdev/NESTJS-KIT`](https://github.com/minhnguyennhatdev/NESTJS-KIT):
+`commons/` · `configs/` · `databases/<engine>/` · `modules/<feature>/`, the
+`RootModules` / `FeatureModules` split, `appConfig(app)`, `ROUTER`, and the
+interface + `Symbol` token + `implements/` pattern for providers. Imports go
+through `@app`, `@commons/*`, `@configs/*`, `@databases/*` and `@modules/*`.
+[ADR 0001](docs/adr/0001-layering.md) records what was adopted, what was adapted
+for this stack, and why.
 
 ## What M1 actually proves
 

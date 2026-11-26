@@ -137,7 +137,7 @@ reason is.
 
 ---
 
-## 2026-11-26 · Structure: feature modules, not layer folders
+## 2026-11-26 · Structure, twice reconsidered
 
 **What changed:** the first layout put `domain/`, `application/`, `infrastructure/`
 and `api/` at the root of `src`. It made the dependency rule obvious, and it fought
@@ -149,7 +149,27 @@ distant directories.
 The dependency rule survived the move and got narrower: `scheduling/domain` may
 import `common/errors` and `common/time`, and nothing else.
 
-**Verification:** the restructure was done against a green suite, and typecheck plus
-both suites were re-run afterwards. Recorded in
-[ADR 0001](adr/0001-layering.md), which supersedes the layer-first draft rather than
-quietly replacing it.
+**Then it changed again, and that is the more useful entry.** The team has a house
+NestJS kit in production. A structure I can defend is worth less than one the
+reviewer already reads fluently, so the project moved onto it: `commons/`,
+`configs/`, `databases/<engine>/`, `modules/<feature>/`, path aliases, the
+`RootModules` / `FeatureModules` split, `ROUTER`, `appConfig(app)`, and the
+interface + `Symbol` + `implements/` provider idiom.
+
+What did **not** change is the one property the codebase cannot give up: the
+domain stays pure, now at `modules/scheduling/domain/`, importing `@commons` and
+nothing else. The kit has no feature whose rules are worth isolating, so the folder
+extends the convention rather than contradicting it.
+
+Three of the kit's choices were deliberately not copied, and each is written down
+in [ADR 0001](adr/0001-layering.md) rather than silently dropped: `baseUrl`
+(deprecated in TypeScript 6), `process.env.X || 'default'` (replaced by the same
+frozen `config` with a Zod schema in front, so a bad environment is a startup
+crash rather than a null dereference mid-booking), and `console.warn('--CONFIG--',
+config)` on boot (the object holds a database URL with credentials in it).
+
+**Verification:** every restructure was done against a green suite, and typecheck,
+lint, both suites, a `dist` boot and a container rebuild were re-run after each.
+The alias rewrite in particular is not obvious from a passing test run — `npm test`
+resolves aliases through Vitest, so only running the built `dist` proves
+`tsc-alias` did its job.
