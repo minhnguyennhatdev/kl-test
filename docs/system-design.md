@@ -196,9 +196,7 @@ March".
 ## 6. The two halves of the API
 
 ```
-GET    /api/v1/dealerships                     reference; how a client finds one
-GET    /api/v1/dealerships/{id}/service-types  code, duration, skills needed
-GET    /api/v1/dealerships/{id}/vehicles       bounded; searchable
+GET    /api/v1/reference                       one read; scoped by the header
 
 GET    /api/v1/dealerships/{id}/availability   advisory; may be stale
 POST   /api/v1/appointments                    Idempotency-Key required
@@ -217,13 +215,17 @@ slugs is in the README; the split that matters is in §8. The document at
 it cannot describe an API this service does not serve
 ([ADR 0006](adr/0006-generated-contract-and-cut-tracing.md)).
 
-The first three are **reference** rather than advisory: they do not go stale
-between read and write, and nothing is decided by them. They exist because the
-alternative is a client that hard-codes dealership ids, service codes and VINs —
-which is how a client and the database quietly stop agreeing. `GET /dealerships`
-is the one unscoped route in the service: a caller has to discover a dealership
-before it can claim scope for one, and a deployment with real auth reads it from
-the token instead (ASM-13).
+The first is **reference** rather than advisory: nothing in it goes stale between
+read and write, and nothing is decided by it. It exists because the alternative is
+a client that hard-codes dealership ids, service codes and VINs — which is how a
+client and the database quietly stop agreeing.
+
+It is one read rather than three, and it takes its scope from the principal header
+alone. There is no path parameter to disagree with the header, so the route cannot
+serve a 403 at all: send no scope and you get the list of dealerships you could
+claim, which is how a client bootstraps (ASM-13). `search` narrows vehicles only —
+the other lists are small and closed, while vehicles are the one collection a real
+dealership cannot put in a dropdown.
 
 **Reads are advisory. Writes are authoritative.**
 ([ADR 0003](adr/0003-advisory-reads-authoritative-writes.md))

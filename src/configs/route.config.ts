@@ -23,11 +23,8 @@ export const ROUTER = {
     CANCELLATION: ':id/cancellation',
   },
 
-  DEALERSHIPS: {
-    default: 'dealerships',
-    SERVICE_TYPES: ':dealershipId/service-types',
-    VEHICLES: ':dealershipId/vehicles',
-  },
+  /** Everything a client needs before it can describe a booking, in one read. */
+  REFERENCE: 'reference',
 
   AVAILABILITY: {
     default: 'dealerships/:dealershipId/availability',

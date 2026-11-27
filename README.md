@@ -27,8 +27,8 @@ that carry alternatives, correlation ids, Prometheus metrics, an OpenAPI documen
 generated from the schemas that validate requests, a demo client and a committed
 concurrency proof.
 
-**235 tests**, all passing: 159 unit and property tests in about 400ms with no
-Docker, and 76 integration and concurrency tests against a real PostgreSQL.
+**234 tests**, all passing: 159 unit and property tests in about 400ms with no
+Docker, and 75 integration and concurrency tests against a real PostgreSQL.
 Lint and `tsc --noEmit` are clean.
 The badge is [`.github/workflows/ci.yml`](.github/workflows/ci.yml): it runs all
 four on every push and pull request, in that order, on the Node version in

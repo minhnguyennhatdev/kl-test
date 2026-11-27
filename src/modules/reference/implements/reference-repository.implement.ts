@@ -4,14 +4,14 @@ import { POSTGRES_PROVIDER } from '@databases/postgres/postgres.providers.js';
 import type { DB } from '@databases/postgres/schema.js';
 import type {
   DealershipView,
+  ReferenceQueryDto,
   ServiceTypeView,
-  VehicleQueryDto,
   VehicleView,
-} from '@modules/catalogue/dtos/catalogue.dto.js';
-import type { ICatalogueRepository } from '@modules/catalogue/catalogue.interface.js';
+} from '@modules/reference/dtos/reference.dto.js';
+import type { IReferenceRepository } from '@modules/reference/reference.interface.js';
 
 @Injectable()
-export class CatalogueRepositoryImplement implements ICatalogueRepository {
+export class ReferenceRepositoryImplement implements IReferenceRepository {
   constructor(@Inject(POSTGRES_PROVIDER.DB) private readonly db: Kysely<DB>) {}
 
   async listDealerships(): Promise<DealershipView[]> {
@@ -24,14 +24,12 @@ export class CatalogueRepositoryImplement implements ICatalogueRepository {
     return rows.map((row) => ({ id: row.id, name: row.name, timezone: row.timezone }));
   }
 
-  async exists(dealershipId: string): Promise<boolean> {
-    const row = await this.db
+  async findDealership(dealershipId: string): Promise<DealershipView | undefined> {
+    return this.db
       .selectFrom('dealership')
-      .select('id')
+      .select(['id', 'name', 'timezone'])
       .where('id', '=', dealershipId)
       .executeTakeFirst();
-
-    return row !== undefined;
   }
 
   async listServiceTypes(dealershipId: string): Promise<ServiceTypeView[]> {
@@ -51,9 +49,9 @@ export class CatalogueRepositoryImplement implements ICatalogueRepository {
     }));
   }
 
-  async listVehicles(dealershipId: string, filter: VehicleQueryDto): Promise<VehicleView[]> {
+  async listVehicles(dealershipId: string, filter: ReferenceQueryDto): Promise<VehicleView[]> {
     // A vehicle belongs to a customer, and the customer belongs to the
-    // dealership; vehicle itself is deliberately tenant-free so one VIN is one
+    // dealership; the vehicle row is deliberately tenant-free so one VIN is one
     // car everywhere (ASM-17).
     let query = this.db
       .selectFrom('vehicle as v')

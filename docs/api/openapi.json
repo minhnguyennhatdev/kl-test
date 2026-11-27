@@ -21,7 +21,7 @@
       "description": "Authoritative writes and the lifecycle."
     },
     {
-      "name": "catalogue",
+      "name": "reference",
       "description": "Reference data a booking is assembled from."
     },
     {
@@ -30,126 +30,14 @@
     }
   ],
   "paths": {
-    "/api/v1/dealerships": {
+    "/api/v1/reference": {
       "get": {
         "tags": [
-          "catalogue"
+          "reference"
         ],
-        "summary": "Dealerships",
-        "description": "Unscoped: a client must discover a dealership before it can send a scope header for one. A real deployment reads the principal’s own dealership from the token and drops this (ASM-13).",
+        "summary": "Everything a booking is assembled from",
+        "description": "Dealerships, what the scoped one services, and whose cars it holds — in one read. Scope comes from the principal header alone, so there is no path parameter to disagree with it: send none and you get the dealership list, which is how a client discovers a scope to claim (ASM-13). `search` filters vehicles only; the other lists are small and closed. Unlike availability, none of this goes stale.",
         "parameters": [
-          {
-            "name": "x-correlation-id",
-            "in": "header",
-            "required": false,
-            "description": "Echoed back, and repeated in every problem+json body.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Dealerships, by name.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DealershipList"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/dealerships/{dealershipId}/service-types": {
-      "get": {
-        "tags": [
-          "catalogue"
-        ],
-        "summary": "What this dealership can service",
-        "description": "Each entry carries the duration and the skills and capabilities the job needs, which is what makes a 422 explicable to a client.",
-        "parameters": [
-          {
-            "name": "dealershipId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "x-dealership-id",
-            "in": "header",
-            "required": true,
-            "description": "The principal’s dealership scope. Stubbed auth (ASM-13).",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "x-correlation-id",
-            "in": "header",
-            "required": false,
-            "description": "Echoed back, and repeated in every problem+json body.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Service types, by name.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ServiceTypeList"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Another dealership’s catalogue.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such dealership.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/dealerships/{dealershipId}/vehicles": {
-      "get": {
-        "tags": [
-          "catalogue"
-        ],
-        "summary": "Vehicles this dealership looks after",
-        "description": "Bounded and searchable: callers search, they do not enumerate. A vehicle reaches a dealership through its customer — the vehicle row itself is tenant-free, so one VIN is one car everywhere (ASM-17).",
-        "parameters": [
-          {
-            "name": "dealershipId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
           {
             "name": "search",
             "in": "query",
@@ -174,7 +62,7 @@
           {
             "name": "x-dealership-id",
             "in": "header",
-            "required": true,
+            "required": false,
             "description": "The principal’s dealership scope. Stubbed auth (ASM-13).",
             "schema": {
               "type": "string",
@@ -193,27 +81,17 @@
         ],
         "responses": {
           "200": {
-            "description": "Vehicles, by VIN.",
+            "description": "Reference data for the scoped dealership.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VehicleList"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Another dealership’s customers.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ReferenceView"
                 }
               }
             }
           },
           "404": {
-            "description": "No such dealership.",
+            "description": "The scope names a dealership that does not exist.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1598,7 +1476,7 @@
         ],
         "additionalProperties": false
       },
-      "DealershipList": {
+      "ReferenceView": {
         "type": "object",
         "properties": {
           "dealerships": {
@@ -1625,16 +1503,36 @@
               ],
               "additionalProperties": false
             }
-          }
-        },
-        "required": [
-          "dealerships"
-        ],
-        "additionalProperties": false
-      },
-      "ServiceTypeList": {
-        "type": "object",
-        "properties": {
+          },
+          "dealership": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "timezone"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "serviceTypes": {
             "type": "array",
             "items": {
@@ -1673,16 +1571,7 @@
               ],
               "additionalProperties": false
             }
-          }
-        },
-        "required": [
-          "serviceTypes"
-        ],
-        "additionalProperties": false
-      },
-      "VehicleList": {
-        "type": "object",
-        "properties": {
+          },
           "vehicles": {
             "type": "array",
             "items": {
@@ -1725,6 +1614,9 @@
           }
         },
         "required": [
+          "dealerships",
+          "dealership",
+          "serviceTypes",
           "vehicles"
         ],
         "additionalProperties": false

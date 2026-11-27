@@ -3,12 +3,6 @@ import { problemSchema } from '@commons/modules/openapi/problem.schema.js';
 import { config } from '@configs/configuration.js';
 import { ROUTER } from '@configs/route.config.js';
 import {
-  dealershipListSchema,
-  serviceTypeListSchema,
-  vehicleListSchema,
-  vehicleQuerySchema,
-} from '@modules/catalogue/dtos/catalogue.dto.js';
-import {
   appointmentListSchema,
   appointmentViewSchema,
   rescheduleResultSchema,
@@ -21,6 +15,10 @@ import { bookAppointmentSchema } from '@modules/scheduling/dtos/book-appointment
 import { cancelAppointmentSchema } from '@modules/scheduling/dtos/cancel-appointment.dto.js';
 import { listAppointmentsSchema } from '@modules/scheduling/dtos/list-appointments.dto.js';
 import { rescheduleAppointmentSchema } from '@modules/scheduling/dtos/reschedule-appointment.dto.js';
+import {
+  referenceQuerySchema,
+  referenceViewSchema,
+} from '@modules/reference/dtos/reference.dto.js';
 
 type Json = Record<string, unknown>;
 
@@ -113,73 +111,29 @@ export function buildOpenApiDocument(): Json {
     tags: [
       { name: 'availability', description: 'Advisory reads.' },
       { name: 'appointments', description: 'Authoritative writes and the lifecycle.' },
-      { name: 'catalogue', description: 'Reference data a booking is assembled from.' },
+      { name: 'reference', description: 'Reference data a booking is assembled from.' },
       { name: 'operations', description: 'Probes and metrics, outside the versioned prefix.' },
     ],
     paths: {
-      [`${api}/${ROUTER.DEALERSHIPS.default}`]: {
+      [`${api}/${ROUTER.REFERENCE}`]: {
         get: {
-          tags: ['catalogue'],
-          summary: 'Dealerships',
+          tags: ['reference'],
+          summary: 'Everything a booking is assembled from',
           description:
-            'Unscoped: a client must discover a dealership before it can send a ' +
-            'scope header for one. A real deployment reads the principal’s own ' +
-            'dealership from the token and drops this (ASM-13).',
-          parameters: [CORRELATION_HEADER],
-          responses: {
-            '200': json('Dealerships, by name.', ref('DealershipList')),
-          },
-        },
-      },
-
-      [`${api}/${ROUTER.DEALERSHIPS.default}/{dealershipId}/service-types`]: {
-        get: {
-          tags: ['catalogue'],
-          summary: 'What this dealership can service',
-          description:
-            'Each entry carries the duration and the skills and capabilities the ' +
-            'job needs, which is what makes a 422 explicable to a client.',
+            'Dealerships, what the scoped one services, and whose cars it holds — ' +
+            'in one read. Scope comes from the principal header alone, so there is ' +
+            'no path parameter to disagree with it: send none and you get the ' +
+            'dealership list, which is how a client discovers a scope to claim ' +
+            '(ASM-13). `search` filters vehicles only; the other lists are small ' +
+            'and closed. Unlike availability, none of this goes stale.',
           parameters: [
-            {
-              name: 'dealershipId',
-              in: 'path',
-              required: true,
-              schema: { type: 'string', format: 'uuid' },
-            },
-            DEALERSHIP_HEADER,
+            ...queryParameters(referenceQuerySchema),
+            { ...DEALERSHIP_HEADER, required: false },
             CORRELATION_HEADER,
           ],
           responses: {
-            '200': json('Service types, by name.', ref('ServiceTypeList')),
-            '403': problem('Another dealership’s catalogue.'),
-            '404': problem('No such dealership.'),
-          },
-        },
-      },
-
-      [`${api}/${ROUTER.DEALERSHIPS.default}/{dealershipId}/vehicles`]: {
-        get: {
-          tags: ['catalogue'],
-          summary: 'Vehicles this dealership looks after',
-          description:
-            'Bounded and searchable: callers search, they do not enumerate. A ' +
-            'vehicle reaches a dealership through its customer — the vehicle row ' +
-            'itself is tenant-free, so one VIN is one car everywhere (ASM-17).',
-          parameters: [
-            {
-              name: 'dealershipId',
-              in: 'path',
-              required: true,
-              schema: { type: 'string', format: 'uuid' },
-            },
-            ...queryParameters(vehicleQuerySchema),
-            DEALERSHIP_HEADER,
-            CORRELATION_HEADER,
-          ],
-          responses: {
-            '200': json('Vehicles, by VIN.', ref('VehicleList')),
-            '403': problem('Another dealership’s customers.'),
-            '404': problem('No such dealership.'),
+            '200': json('Reference data for the scoped dealership.', ref('ReferenceView')),
+            '404': problem('The scope names a dealership that does not exist.'),
           },
         },
       },
@@ -357,9 +311,7 @@ export function buildOpenApiDocument(): Json {
         AppointmentList: jsonSchemaOf(appointmentListSchema, 'output'),
         RescheduleResult: jsonSchemaOf(rescheduleResultSchema, 'output'),
         AvailabilityView: jsonSchemaOf(availabilityViewSchema, 'output'),
-        DealershipList: jsonSchemaOf(dealershipListSchema, 'output'),
-        ServiceTypeList: jsonSchemaOf(serviceTypeListSchema, 'output'),
-        VehicleList: jsonSchemaOf(vehicleListSchema, 'output'),
+        ReferenceView: jsonSchemaOf(referenceViewSchema, 'output'),
         Problem: {
           ...jsonSchemaOf(problemSchema, 'output'),
           description: 'RFC 9457. Branch on `type`, never on the English in `title`.',
