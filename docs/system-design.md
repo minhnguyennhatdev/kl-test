@@ -150,7 +150,10 @@ is enforced rather than remembered.
 **Skills and capabilities are arrays with GIN indexes**, and qualification is set
 containment (`@>`). A join table would be more normal and would buy nothing here:
 these sets are tiny, read on every availability query, and never queried from the
-other direction.
+other direction. They are `text[]` rather than an enum on purpose: a status is a
+closed set this system owns, whereas skills are a business vocabulary that grows,
+and a new certification should not need a migration. The price is that a
+misspelled skill is stored happily and silently matches nothing.
 
 **A blackout names exactly one resource**, guarded by
 `CHECK (num_nonnulls(technician_id, service_bay_id) = 1)`, rather than carrying a
