@@ -3,6 +3,12 @@ import { problemSchema } from '@commons/modules/openapi/problem.schema.js';
 import { config } from '@configs/configuration.js';
 import { ROUTER } from '@configs/route.config.js';
 import {
+  dealershipListSchema,
+  serviceTypeListSchema,
+  vehicleListSchema,
+  vehicleQuerySchema,
+} from '@modules/catalogue/dtos/catalogue.dto.js';
+import {
   appointmentListSchema,
   appointmentViewSchema,
   rescheduleResultSchema,
@@ -107,9 +113,77 @@ export function buildOpenApiDocument(): Json {
     tags: [
       { name: 'availability', description: 'Advisory reads.' },
       { name: 'appointments', description: 'Authoritative writes and the lifecycle.' },
+      { name: 'catalogue', description: 'Reference data a booking is assembled from.' },
       { name: 'operations', description: 'Probes and metrics, outside the versioned prefix.' },
     ],
     paths: {
+      [`${api}/${ROUTER.DEALERSHIPS.default}`]: {
+        get: {
+          tags: ['catalogue'],
+          summary: 'Dealerships',
+          description:
+            'Unscoped: a client must discover a dealership before it can send a ' +
+            'scope header for one. A real deployment reads the principal’s own ' +
+            'dealership from the token and drops this (ASM-13).',
+          parameters: [CORRELATION_HEADER],
+          responses: {
+            '200': json('Dealerships, by name.', ref('DealershipList')),
+          },
+        },
+      },
+
+      [`${api}/${ROUTER.DEALERSHIPS.default}/{dealershipId}/service-types`]: {
+        get: {
+          tags: ['catalogue'],
+          summary: 'What this dealership can service',
+          description:
+            'Each entry carries the duration and the skills and capabilities the ' +
+            'job needs, which is what makes a 422 explicable to a client.',
+          parameters: [
+            {
+              name: 'dealershipId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+            DEALERSHIP_HEADER,
+            CORRELATION_HEADER,
+          ],
+          responses: {
+            '200': json('Service types, by name.', ref('ServiceTypeList')),
+            '403': problem('Another dealership’s catalogue.'),
+            '404': problem('No such dealership.'),
+          },
+        },
+      },
+
+      [`${api}/${ROUTER.DEALERSHIPS.default}/{dealershipId}/vehicles`]: {
+        get: {
+          tags: ['catalogue'],
+          summary: 'Vehicles this dealership looks after',
+          description:
+            'Bounded and searchable: callers search, they do not enumerate. A ' +
+            'vehicle reaches a dealership through its customer — the vehicle row ' +
+            'itself is tenant-free, so one VIN is one car everywhere (ASM-17).',
+          parameters: [
+            {
+              name: 'dealershipId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+            ...queryParameters(vehicleQuerySchema),
+            DEALERSHIP_HEADER,
+            CORRELATION_HEADER,
+          ],
+          responses: {
+            '200': json('Vehicles, by VIN.', ref('VehicleList')),
+            '403': problem('Another dealership’s customers.'),
+            '404': problem('No such dealership.'),
+          },
+        },
+      },
+
       [`${api}/${ROUTER.AVAILABILITY.default.replace(':dealershipId', '{dealershipId}')}`]: {
         get: {
           tags: ['availability'],
@@ -283,6 +357,9 @@ export function buildOpenApiDocument(): Json {
         AppointmentList: jsonSchemaOf(appointmentListSchema, 'output'),
         RescheduleResult: jsonSchemaOf(rescheduleResultSchema, 'output'),
         AvailabilityView: jsonSchemaOf(availabilityViewSchema, 'output'),
+        DealershipList: jsonSchemaOf(dealershipListSchema, 'output'),
+        ServiceTypeList: jsonSchemaOf(serviceTypeListSchema, 'output'),
+        VehicleList: jsonSchemaOf(vehicleListSchema, 'output'),
         Problem: {
           ...jsonSchemaOf(problemSchema, 'output'),
           description: 'RFC 9457. Branch on `type`, never on the English in `title`.',

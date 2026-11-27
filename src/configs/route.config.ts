@@ -23,6 +23,12 @@ export const ROUTER = {
     CANCELLATION: ':id/cancellation',
   },
 
+  DEALERSHIPS: {
+    default: 'dealerships',
+    SERVICE_TYPES: ':dealershipId/service-types',
+    VEHICLES: ':dealershipId/vehicles',
+  },
+
   AVAILABILITY: {
     default: 'dealerships/:dealershipId/availability',
   },

@@ -196,6 +196,10 @@ March".
 ## 6. The two halves of the API
 
 ```
+GET    /api/v1/dealerships                     reference; how a client finds one
+GET    /api/v1/dealerships/{id}/service-types  code, duration, skills needed
+GET    /api/v1/dealerships/{id}/vehicles       bounded; searchable
+
 GET    /api/v1/dealerships/{id}/availability   advisory; may be stale
 POST   /api/v1/appointments                    Idempotency-Key required
 GET    /api/v1/appointments                    window, status, technician, VIN
@@ -212,6 +216,14 @@ slugs is in the README; the split that matters is in §8. The document at
 `/openapi.json` is generated from the same Zod schemas that validate requests, so
 it cannot describe an API this service does not serve
 ([ADR 0006](adr/0006-generated-contract-and-cut-tracing.md)).
+
+The first three are **reference** rather than advisory: they do not go stale
+between read and write, and nothing is decided by them. They exist because the
+alternative is a client that hard-codes dealership ids, service codes and VINs —
+which is how a client and the database quietly stop agreeing. `GET /dealerships`
+is the one unscoped route in the service: a caller has to discover a dealership
+before it can claim scope for one, and a deployment with real auth reads it from
+the token instead (ASM-13).
 
 **Reads are advisory. Writes are authoritative.**
 ([ADR 0003](adr/0003-advisory-reads-authoritative-writes.md))
