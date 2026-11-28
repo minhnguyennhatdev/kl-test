@@ -141,11 +141,13 @@ export function buildOpenApiDocument(): Json {
       [`${api}/${ROUTER.AVAILABILITY.default.replace(':dealershipId', '{dealershipId}')}`]: {
         get: {
           tags: ['availability'],
-          summary: 'Bookable starts for a service type',
+          summary: 'The workshop grid for a service type',
           description:
             'Candidate starts are anchored to the dealership’s opening time rather ' +
-            'than to the caller’s clock. Advisory: a slot listed here can still lose ' +
-            'a race at POST /appointments.',
+            'than to the caller’s clock. Full slots are listed with capacity 0 — ' +
+            'taken is not the same answer as closed — and an empty grid means the ' +
+            'dealership cannot do this job at all. Advisory: a slot listed as free ' +
+            'can still lose a race at POST /appointments.',
           parameters: [
             {
               name: 'dealershipId',
@@ -158,7 +160,7 @@ export function buildOpenApiDocument(): Json {
             CORRELATION_HEADER,
           ],
           responses: {
-            '200': json('Slots, ascending.', ref('AvailabilityView')),
+            '200': json('The grid, ascending; capacity 0 is taken.', ref('AvailabilityView')),
             '403': problem('Another dealership’s diary.'),
             '422': problem('Window inverted, or wider than policy allows.'),
           },

@@ -187,7 +187,7 @@ makes the vehicle overlap constraint meaningful across tenants (ASM-17).
                     └───────────────────────────────────────────┘
 ```
 
-`domain/` is pure on purpose: 159 unit tests run in about 300ms with no Docker,
+`domain/` is pure on purpose: 160 unit tests run in about 300ms with no Docker,
 which is only possible while nothing in there reads a clock or a database. The
 clock itself is injected (`IClock`), so lead time, booking horizon and
 daylight-saving behaviour are deterministic under test rather than "re-run it in
@@ -199,6 +199,7 @@ March".
 GET    /api/v1/reference                       one read; scoped by the header
 
 GET    /api/v1/dealerships/{id}/availability   advisory; may be stale; paged
+       ↳ full slots are listed at capacity 0, not dropped
 POST   /api/v1/appointments                    Idempotency-Key required
 GET    /api/v1/appointments                    window, status, technician, VIN; paged
 GET    /api/v1/appointments/{id}
@@ -239,6 +240,13 @@ dealership cannot put in a dropdown.
 same slot are both told it is free, and one of them loses at the write. Pretending
 otherwise would mean locking on read, which turns a browsing screen into a
 contention point.
+
+It returns the **whole grid**, full slots included at `capacity: 0`. Dropping them
+collapses two different answers into one: an advisor who cannot see 10:00 cannot
+tell a booked bay from a closed workshop, and the customer on the phone is asking
+exactly that. The empty grid is reserved for the case where it really is the only
+honest answer — the dealership has nobody qualified or no capable bay for that
+job at all, which the write path reports as a 422 rather than a 409.
 
 It answers in a **fixed number of queries whatever the window**: five, regardless
 of whether you ask for an hour or a fortnight. Every shift, booking and blackout

@@ -108,8 +108,8 @@
         "tags": [
           "availability"
         ],
-        "summary": "Bookable starts for a service type",
-        "description": "Candidate starts are anchored to the dealership’s opening time rather than to the caller’s clock. Advisory: a slot listed here can still lose a race at POST /appointments.",
+        "summary": "The workshop grid for a service type",
+        "description": "Candidate starts are anchored to the dealership’s opening time rather than to the caller’s clock. Full slots are listed with capacity 0 — taken is not the same answer as closed — and an empty grid means the dealership cannot do this job at all. Advisory: a slot listed as free can still lose a race at POST /appointments.",
         "parameters": [
           {
             "name": "dealershipId",
@@ -204,7 +204,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Slots, ascending.",
+            "description": "The grid, ascending; capacity 0 is taken.",
             "content": {
               "application/json": {
                 "schema": {

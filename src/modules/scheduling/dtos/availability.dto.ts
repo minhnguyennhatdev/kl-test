@@ -38,8 +38,10 @@ export const availabilityViewSchema = z.object({
   window: z.object({ from: z.iso.datetime(), to: z.iso.datetime() }),
   granularityMinutes: z.number().int(),
   /**
-   * Advisory. A slot listed here can still lose a race at `POST /appointments`,
-   * which is the only authority on whether a booking is legal.
+   * The workshop's whole grid for the window, full slots included: `capacity: 0`
+   * means taken, which is a different answer from a slot that is not here at all.
+   * Advisory either way — a slot listed as free can still lose a race at
+   * `POST /appointments`, which is the only authority on whether a booking is legal.
    */
   slots: z.array(availabilitySlotViewSchema),
   /** Counts the whole window, so a client can tell a short day from a short page. */

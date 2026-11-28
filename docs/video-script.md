@@ -103,10 +103,13 @@ still showing, and book.
 > ends. Adjacent is not overlapping, all the way out to the UI."
 
 Say why it took two clients, because it is the design rather than a limitation:
-the harness lists only *bookable* slots, so a slot that fills up disappears from
-it. There is no stale row left to click unless someone else takes it while you
-are looking at the old list — which is exactly the situation the booking path
-exists to lose safely. ADR 0003, in one gesture.
+the moment the harness re-reads, 08:00 comes back at capacity 0, greyed, with its
+button disabled. There is no bookable row left to click unless someone takes it
+while you are looking at the old list — which is exactly the situation the
+booking path exists to lose safely. ADR 0003, in one gesture.
+
+Point at the greyed row while you are there: it is still listed. "Taken" and "we
+are closed" are different answers, and an advisor on the phone needs both.
 
 Click **10:00** in the alternatives — it books. Cancel both; the rows come back.
 

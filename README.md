@@ -27,7 +27,7 @@ that carry alternatives, correlation ids, Prometheus metrics, an OpenAPI documen
 generated from the schemas that validate requests, a demo client and a committed
 concurrency proof.
 
-**240 tests**, all passing: 159 unit and property tests in about 400ms with no
+**241 tests**, all passing: 160 unit and property tests in about 400ms with no
 Docker, and 81 integration and concurrency tests against a real PostgreSQL.
 Lint and `tsc --noEmit` are clean.
 The badge is [`.github/workflows/ci.yml`](.github/workflows/ci.yml): it runs all
@@ -206,6 +206,7 @@ A green suite here means something.
 
 ```
 GET   /api/v1/dealerships/{id}/availability   advisory; may be stale; paged
+      ↳ full slots are listed at capacity 0, not dropped
 POST  /api/v1/appointments                    Idempotency-Key required
 GET   /api/v1/appointments                    window, status, technician, VIN; paged
 GET   /api/v1/appointments/{id}
@@ -233,7 +234,10 @@ never makes an unqualified or busy one eligible.
 `GET /availability` answers with the workshop's own grid — starts anchored to
 opening time, not to the caller's clock — annotated with how many technicians and
 bays are still free, so a service advisor can see whether a slot has one unit of
-capacity left or four. It is explicitly allowed to be stale: two advisors reading
+capacity left or four. A full slot stays on the grid at capacity 0 rather than
+disappearing, because "ten o'clock is taken" and "we do not work at ten" are
+different answers to the same question and an advisor on the phone needs to tell
+them apart. An empty grid means the dealership cannot do that job at all. It is explicitly allowed to be stale: two advisors reading
 the same slot are both told it is free, and one of them loses at the write. That
 split is the central architectural idea
 ([ADR 0003](docs/adr/0003-advisory-reads-authoritative-writes.md)).
