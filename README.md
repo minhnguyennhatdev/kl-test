@@ -42,6 +42,11 @@ limitations](#known-limitations). The design document is
 including the 36-scenario test matrix and the cut lines, is
 [`docs/build-plan.md`](docs/build-plan.md).
 
+Every one of those scenarios, the test that proves it, and captured transcripts
+of the headline ones running over HTTP:
+[`docs/scenarios.md`](docs/scenarios.md). It also records the one scenario the
+evidence does **not** support.
+
 ## Quick start
 
 ```bash
@@ -131,6 +136,7 @@ scripts/race.ts              the committed concurrency proof
 harness/index.html           one-file demo client, served at /harness
 docs/
 ├── system-design.md         the narrative
+├── scenarios.md             every scenario, what proves it, captured output
 ├── ai-collaboration.md      dated log, written while building
 ├── api/openapi.json         generated; a test fails if it drifts
 └── adr/                     why, not what

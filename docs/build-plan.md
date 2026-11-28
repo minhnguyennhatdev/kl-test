@@ -289,6 +289,8 @@ Idempotency is implemented as `INSERT … ON CONFLICT DO NOTHING` on the key tab
 
 36 scenarios, each mapped to the cheapest layer that can actually prove it. ★ marks the ones that appear in the video.
 
+> This table is the *plan*. What each scenario actually ended up being proved by, down to the test and the line, is [`scenarios.md`](scenarios.md).
+
 | ID | Scenario | Layer |
 |---|---|---|
 | A1 | Standard booking, ample capacity → tech + bay assigned | integration |
