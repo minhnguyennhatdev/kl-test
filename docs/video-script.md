@@ -65,15 +65,47 @@ Book the same vehicle into an overlapping slot → `409 vehicle-already-booked`.
 
 > "Problem+JSON, RFC 9457. The client branches on `type`, never on the English."
 
-Switch to **EV battery health** — one qualified technician, one EV bay. Book it,
-then try again:
+Switch to **EV battery health** — one qualified technician, one EV bay, so every
+row reads capacity 1. **Find slots**, and leave that list on screen.
 
-> "409 `no-qualified-technician`, and it carries the three nearest bookable starts.
-> The advisor can offer them while the customer is still on the phone. Notice the
-> first alternative ends exactly when the booked one starts — adjacent is not
-> overlapping, all the way out to the UI."
+Now take 08:00 from the terminal, behind the harness's back. A second client is
+the entire point:
 
-Cancel it. The slot returns.
+```bash
+DATE=2026-12-09                                 # the date showing in the harness
+DEALER=11111111-1111-1111-1111-111111111111
+
+curl -sS -X POST localhost:3000/api/v1/appointments \
+  -H 'content-type: application/json' \
+  -H "x-dealership-id: $DEALER" \
+  -H "idempotency-key: $(uuidgen)" \
+  -d "{\"dealershipId\":\"$DEALER\",
+       \"vin\":\"KMHC851HFNU000003\",
+       \"serviceTypeCode\":\"EV_BATTERY_HEALTH\",
+       \"desiredStart\":\"${DATE}T08:00:00Z\"}"
+```
+
+London is on UTC in December, so `08:00Z` is the 08:00 on the board. Record
+between late March and late October and you must send `+01:00` instead, or you
+will quietly book the wrong hour.
+
+Now **don't refresh the harness.** Pick the Corsa, click the 08:00 row it is
+still showing, and book.
+
+> "That list was true when it was drawn, and it isn't any more. Availability is a
+> read, and every read is slightly historical — so the write is the one that
+> decides. 409 `no-qualified-technician`, carrying the three nearest bookable
+> starts. The advisor offers one while the customer is still on the phone. And
+> the first of them begins at exactly ten — the instant the booking that beat us
+> ends. Adjacent is not overlapping, all the way out to the UI."
+
+Say why it took two clients, because it is the design rather than a limitation:
+the harness lists only *bookable* slots, so a slot that fills up disappears from
+it. There is no stale row left to click unless someone else takes it while you
+are looking at the old list — which is exactly the situation the booking path
+exists to lose safely. ADR 0003, in one gesture.
+
+Click **10:00** in the alternatives — it books. Cancel both; the rows come back.
 
 ### 5:00 — 6:15 · The race, for real
 
