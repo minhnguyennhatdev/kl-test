@@ -17,8 +17,9 @@ first thing checked. It was not used, for two reasons:
    the handler and keeps keys in its own store, so a key outlives a booking that
    rolled back, and two simultaneous retries race instead of one blocking on the
    other's uncommitted row. Sharing the transaction is the whole mechanism here.
-2. Its PostgreSQL store is built on Drizzle or TypeORM. This project uses Kysely,
-   for the reasons in ADR 0002.
+2. The project does use TypeORM now, but the package's store would still run the
+   claim outside the booking's `EntityManager`, so point 1 stands regardless of
+   which client is underneath.
 
 The hand-rolled version is one table and about forty lines, and it buys exact
 transactional semantics.

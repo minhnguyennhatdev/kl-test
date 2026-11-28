@@ -1,21 +1,23 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { HealthIndicatorService } from '@nestjs/terminus';
-import type pg from 'pg';
-import { POSTGRES_PROVIDER } from '@databases/postgres/postgres.providers.js';
+import { InjectDataSource } from '@nestjs/typeorm';
+import type { DataSource } from 'typeorm';
 import { pendingMigrations } from '@databases/postgres/migrator.js';
 
 @Injectable()
 export class DatabaseHealthIndicator {
   constructor(
     private readonly health: HealthIndicatorService,
-    @Inject(POSTGRES_PROVIDER.POOL) private readonly pool: pg.Pool,
+    @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
   connection(key = 'database') {
     return this.health
       .check(key)
       .attempt(async () => {
-        const { rows } = await this.pool.query<{ version: string }>('SELECT version() AS version');
+        const rows: { version: string }[] = await this.dataSource.query(
+          'SELECT version() AS version',
+        );
         return rows[0]?.version ?? 'unknown';
       })
       .withSuccessData((version) => ({ version }))
@@ -30,7 +32,7 @@ export class DatabaseHealthIndicator {
     return this.health
       .check(key)
       .attempt(async () => {
-        const pending = await pendingMigrations(this.pool);
+        const pending = await pendingMigrations(this.dataSource);
         if (pending.length > 0) {
           throw new Error(`${pending.length} migration(s) pending: ${pending.join(', ')}`);
         }

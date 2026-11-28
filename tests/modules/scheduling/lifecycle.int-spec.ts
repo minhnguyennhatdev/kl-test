@@ -30,7 +30,7 @@ describe('the appointment lifecycle', () => {
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    ({ booking: service, repository } = schedulingServices(db.db, NOW));
+    ({ booking: service, repository } = schedulingServices(db.dataSource, NOW));
   });
 
   afterAll(async () => {

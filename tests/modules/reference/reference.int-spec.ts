@@ -24,7 +24,7 @@ describe('the reference data a booking is assembled from', () => {
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    reference = new ReferenceServiceImplement(new ReferenceRepositoryImplement(db.db));
+    reference = new ReferenceServiceImplement(new ReferenceRepositoryImplement(db.dataSource));
   });
 
   afterAll(async () => {

@@ -1,11 +1,11 @@
-import pg from 'pg';
 import { config } from '@configs/configuration.js';
+import { openDataSource, postgresOptions } from '@databases/postgres/data-source.js';
 import { runMigrations } from '@databases/postgres/migrator.js';
 
-const pool = new pg.Pool({ connectionString: config.POSTGRES.URI });
+const dataSource = await openDataSource(postgresOptions({ url: config.POSTGRES.URI, poolMax: 2 }));
 try {
-  const applied = await runMigrations(pool);
+  const applied = await runMigrations(dataSource);
   console.log(applied.length ? `Applied:\n  ${applied.join('\n  ')}` : 'Already up to date.');
 } finally {
-  await pool.end();
+  await dataSource.destroy();
 }

@@ -1,7 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { type Kysely, sql } from 'kysely';
-import { POSTGRES_PROVIDER } from '@databases/postgres/postgres.providers.js';
-import type { DB } from '@databases/postgres/schema.js';
+import { Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import type { DataSource } from 'typeorm';
 import { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
 import type {
   IAvailabilityRepository,
@@ -25,29 +24,34 @@ interface RangeRow {
  * free?" once per candidate start, which for a fortnight at 30-minute
  * granularity is several hundred round trips; this fetches every shift, booking
  * and blackout that touches the window once and lets the domain subtract them.
+ *
+ * Raw SQL through the DataSource rather than the query builder: every predicate
+ * here is a range or array operator (`&&`, `@>`) that TypeORM has no model for.
  */
 @Injectable()
 export class AvailabilityRepositoryImplement implements IAvailabilityRepository {
-  constructor(@Inject(POSTGRES_PROVIDER.DB) private readonly db: Kysely<DB>) {}
+  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
   async loadCalendars(query: ResourceCalendarQuery): Promise<ResourceCalendars> {
     const [technicians, bays] = await Promise.all([
-      sql<IdRow>`
-        SELECT id FROM technician
-        WHERE dealership_id = ${query.dealershipId}::uuid
-          AND skills @> ${query.requiredSkills}::text[]
-        ORDER BY id
-      `.execute(this.db),
-      sql<IdRow>`
-        SELECT id FROM service_bay
-        WHERE dealership_id = ${query.dealershipId}::uuid
-          AND capabilities @> ${query.requiredCapabilities}::text[]
-        ORDER BY id
-      `.execute(this.db),
+      this.dataSource.query<IdRow[]>(
+        `SELECT id FROM technician
+         WHERE dealership_id = $1::uuid
+           AND skills @> $2::text[]
+         ORDER BY id`,
+        [query.dealershipId, query.requiredSkills],
+      ),
+      this.dataSource.query<IdRow[]>(
+        `SELECT id FROM service_bay
+         WHERE dealership_id = $1::uuid
+           AND capabilities @> $2::text[]
+         ORDER BY id`,
+        [query.dealershipId, query.requiredCapabilities],
+      ),
     ]);
 
-    const technicianIds = technicians.rows.map((row) => row.id);
-    const bayIds = bays.rows.map((row) => row.id);
+    const technicianIds = technicians.map((row) => row.id);
+    const bayIds = bays.map((row) => row.id);
 
     if (technicianIds.length === 0 || bayIds.length === 0) {
       return {
@@ -57,34 +61,37 @@ export class AvailabilityRepositoryImplement implements IAvailabilityRepository 
     }
 
     const [shifts, booked, blackouts] = await Promise.all([
-      sql<RangeRow>`
-        SELECT technician_id, NULL::uuid AS service_bay_id,
-               lower(slot) AS starts_at, upper(slot) AS ends_at
-        FROM technician_shift
-        WHERE technician_id = ANY(${technicianIds}::uuid[])
-          AND slot && ${query.windowRange}::tstzrange
-      `.execute(this.db),
-      sql<RangeRow>`
-        SELECT technician_id, service_bay_id,
-               lower(slot) AS starts_at, upper(slot) AS ends_at
-        FROM appointment
-        WHERE dealership_id = ${query.dealershipId}::uuid
-          AND status <> 'CANCELLED'
-          AND slot && ${query.windowRange}::tstzrange
-      `.execute(this.db),
-      sql<RangeRow>`
-        SELECT technician_id, service_bay_id,
-               lower(slot) AS starts_at, upper(slot) AS ends_at
-        FROM resource_blackout
-        WHERE slot && ${query.windowRange}::tstzrange
-          AND (technician_id = ANY(${technicianIds}::uuid[])
-               OR service_bay_id = ANY(${bayIds}::uuid[]))
-      `.execute(this.db),
+      this.dataSource.query<RangeRow[]>(
+        `SELECT technician_id, NULL::uuid AS service_bay_id,
+                lower(slot) AS starts_at, upper(slot) AS ends_at
+         FROM technician_shift
+         WHERE technician_id = ANY($1::uuid[])
+           AND slot && $2::tstzrange`,
+        [technicianIds, query.windowRange],
+      ),
+      this.dataSource.query<RangeRow[]>(
+        `SELECT technician_id, service_bay_id,
+                lower(slot) AS starts_at, upper(slot) AS ends_at
+         FROM appointment
+         WHERE dealership_id = $1::uuid
+           AND status <> 'CANCELLED'
+           AND slot && $2::tstzrange`,
+        [query.dealershipId, query.windowRange],
+      ),
+      this.dataSource.query<RangeRow[]>(
+        `SELECT technician_id, service_bay_id,
+                lower(slot) AS starts_at, upper(slot) AS ends_at
+         FROM resource_blackout
+         WHERE slot && $1::tstzrange
+           AND (technician_id = ANY($2::uuid[])
+                OR service_bay_id = ANY($3::uuid[]))`,
+        [query.windowRange, technicianIds, bayIds],
+      ),
     ]);
 
-    const technicianShifts = groupBy(shifts.rows, (row) => row.technician_id);
-    const technicianBusy = groupBy([...booked.rows, ...blackouts.rows], (row) => row.technician_id);
-    const bayBusy = groupBy([...booked.rows, ...blackouts.rows], (row) => row.service_bay_id);
+    const technicianShifts = groupBy(shifts, (row) => row.technician_id);
+    const technicianBusy = groupBy([...booked, ...blackouts], (row) => row.technician_id);
+    const bayBusy = groupBy([...booked, ...blackouts], (row) => row.service_bay_id);
 
     return {
       technicians: technicianIds.map((id) => ({

@@ -1,7 +1,6 @@
-import type { Kysely } from 'kysely';
+import type { DataSource } from 'typeorm';
 import { FixedClockImplement } from '@commons/modules/clock/implements/fixed-clock.implement.js';
 import { NoopMetricsImplement } from '@commons/modules/metrics/implements/noop-metrics.implement.js';
-import type { DB } from '@databases/postgres/schema.js';
 import { AppointmentRepositoryImplement } from '@modules/scheduling/implements/appointment-repository.implement.js';
 import { AvailabilityRepositoryImplement } from '@modules/scheduling/implements/availability-repository.implement.js';
 import { AvailabilityServiceImplement } from '@modules/scheduling/implements/availability-service.implement.js';
@@ -14,13 +13,13 @@ export interface SchedulingServices {
 }
 
 /** The real wiring, minus Nest. Integration suites exercise the same graph the module builds. */
-export function schedulingServices(db: Kysely<DB>, now: Date): SchedulingServices {
+export function schedulingServices(dataSource: DataSource, now: Date): SchedulingServices {
   const clock = new FixedClockImplement(now);
   const metrics = new NoopMetricsImplement();
-  const repository = new AppointmentRepositoryImplement(db);
+  const repository = new AppointmentRepositoryImplement(dataSource);
   const availability = new AvailabilityServiceImplement(
     repository,
-    new AvailabilityRepositoryImplement(db),
+    new AvailabilityRepositoryImplement(dataSource),
     clock,
     metrics,
   );

@@ -1,13 +1,12 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from '@prometheus-io/client';
-import { type Kysely, sql } from 'kysely';
+import type { DataSource } from 'typeorm';
 import type {
   HttpRequestSample,
   IMetrics,
   MetricsSnapshot,
 } from '@commons/modules/metrics/metrics.interface.js';
-import { POSTGRES_PROVIDER } from '@databases/postgres/postgres.providers.js';
-import type { DB } from '@databases/postgres/schema.js';
 
 /** Bay utilisation is a query, so a scrape cannot be allowed to become one per second. */
 const UTILISATION_TTL_MS = 10_000;
@@ -31,7 +30,7 @@ export class PrometheusMetricsImplement implements IMetrics {
 
   private utilisationComputedAt = 0;
 
-  constructor(@Inject(POSTGRES_PROVIDER.DB) private readonly db: Kysely<DB>) {
+  constructor(@InjectDataSource() private readonly dataSource: DataSource) {
     collectDefaultMetrics({ register: this.registry });
 
     this.httpDuration = new Histogram({
@@ -108,7 +107,7 @@ export class PrometheusMetricsImplement implements IMetrics {
     this.utilisationComputedAt = now;
 
     try {
-      const result = await sql<UtilisationRow>`
+      const rows: UtilisationRow[] = await this.dataSource.query(`
         SELECT d.id AS dealership_id,
                COALESCE(open.minutes, 0) * bays.n AS capacity_minutes,
                COALESCE(booked.minutes, 0)        AS booked_minutes
@@ -133,10 +132,10 @@ export class PrometheusMetricsImplement implements IMetrics {
                     AT TIME ZONE d.timezone,
                   '[)')
         ) booked ON true
-      `.execute(this.db);
+      `);
 
       this.utilisation.reset();
-      for (const row of result.rows) {
+      for (const row of rows) {
         const capacity = Number(row.capacity_minutes ?? 0);
         if (capacity <= 0) continue;
         this.utilisation.set(

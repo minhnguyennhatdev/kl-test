@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { Kysely, PostgresDialect } from 'kysely';
+import { DataSource, type Logger } from 'typeorm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { FixedClockImplement } from '@commons/modules/clock/implements/fixed-clock.implement.js';
 import { NoopMetricsImplement } from '@commons/modules/metrics/implements/noop-metrics.implement.js';
-import type { DB } from '@databases/postgres/schema.js';
 import { AppointmentRepositoryImplement } from '@modules/scheduling/implements/appointment-repository.implement.js';
 import { AvailabilityRepositoryImplement } from '@modules/scheduling/implements/availability-repository.implement.js';
 import { AvailabilityServiceImplement } from '@modules/scheduling/implements/availability-service.implement.js';
@@ -39,7 +38,7 @@ describe('browsing availability', () => {
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    ({ availability, booking } = schedulingServices(db.db, NOW));
+    ({ availability, booking } = schedulingServices(db.dataSource, NOW));
   });
 
   afterAll(async () => {
@@ -164,30 +163,42 @@ describe('browsing availability', () => {
   });
 
   describe('the cost of answering', () => {
-    /** Counts the round trips one search makes, through Kysely's own log hook. */
+    /** Counts the round trips one search makes, through TypeORM's logger hook. */
     const countingSearch = async (from: Date, to: Date): Promise<number> => {
       let queries = 0;
-      const counted = new Kysely<DB>({
-        dialect: new PostgresDialect({ pool: db.pool }),
-        log: (event) => {
-          if (event.level === 'query') queries += 1;
+      const logger: Logger = {
+        logQuery: () => {
+          queries += 1;
         },
-      });
-      const service = new AvailabilityServiceImplement(
-        new AppointmentRepositoryImplement(counted),
-        new AvailabilityRepositoryImplement(counted),
-        new FixedClockImplement(NOW),
-        new NoopMetricsImplement(),
-      );
-      await service.search({
-        dealershipId: fx.dealershipId,
-        serviceTypeCode: 'INTERIM_SERVICE',
-        from,
-        to,
-      });
-      // Deliberately not destroyed: this Kysely borrows the suite's pool, and
-      // destroying it would end the pool for every later test.
-      return queries;
+        logQueryError: () => undefined,
+        logQuerySlow: () => undefined,
+        logSchemaBuild: () => undefined,
+        logMigration: () => undefined,
+        log: () => undefined,
+      };
+      const counted = await new DataSource({
+        ...db.options,
+        logging: ['query'],
+        logger,
+      }).initialize();
+      try {
+        const service = new AvailabilityServiceImplement(
+          new AppointmentRepositoryImplement(counted),
+          new AvailabilityRepositoryImplement(counted),
+          new FixedClockImplement(NOW),
+          new NoopMetricsImplement(),
+        );
+        await service.search({
+          dealershipId: fx.dealershipId,
+          serviceTypeCode: 'INTERIM_SERVICE',
+          from,
+          to,
+        });
+        return queries;
+      } finally {
+        // Its own pool, so destroying it leaves the suite's connections alone.
+        await counted.destroy();
+      }
     };
 
     it('costs the same for a week as for an hour', async () => {

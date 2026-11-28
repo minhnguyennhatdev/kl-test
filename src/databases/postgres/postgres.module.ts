@@ -1,20 +1,12 @@
-import { Global, Inject, Module, type OnModuleDestroy } from '@nestjs/common';
-import type pg from 'pg';
-import {
-  POSTGRES_PROVIDER,
-  PostgresDatabaseProvider,
-  PostgresPoolProvider,
-} from '@databases/postgres/postgres.providers.js';
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { appPostgresOptions } from '@databases/postgres/data-source.js';
 
-@Global()
+/**
+ * The application's one `DataSource`. `TypeOrmModule.forRoot` registers it
+ * globally and destroys it on shutdown; inject it with `@InjectDataSource()`.
+ */
 @Module({
-  providers: [PostgresPoolProvider, PostgresDatabaseProvider],
-  exports: [POSTGRES_PROVIDER.POOL, POSTGRES_PROVIDER.DB],
+  imports: [TypeOrmModule.forRoot(appPostgresOptions())],
 })
-export class PostgresModule implements OnModuleDestroy {
-  constructor(@Inject(POSTGRES_PROVIDER.POOL) private readonly pool: pg.Pool) {}
-
-  async onModuleDestroy(): Promise<void> {
-    await this.pool.end();
-  }
-}
+export class PostgresModule {}

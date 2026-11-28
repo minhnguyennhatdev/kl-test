@@ -1,12 +1,16 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import type { DataSource, DataSourceOptions } from 'typeorm';
+import { openDataSource, postgresOptions } from '@databases/postgres/data-source.js';
 import { runMigrations } from '@databases/postgres/migrator.js';
-import type { DB } from '@databases/postgres/schema.js';
 
 export interface TestDatabase {
+  /** Raw driver access for fixtures and for tests that must bypass the application. */
   pool: pg.Pool;
-  db: Kysely<DB>;
+  /** What the application's repositories run on. */
+  dataSource: DataSource;
+  /** The options `dataSource` was built from, for a suite that needs its own. */
+  options: DataSourceOptions;
   stop(): Promise<void>;
 }
 
@@ -19,18 +23,22 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     'postgres:16-alpine',
   ).start();
 
+  const options = postgresOptions({ url: container.getConnectionUri(), poolMax: 12 });
+  const dataSource = await openDataSource(options);
+  await runMigrations(dataSource);
   const pool = new pg.Pool({ connectionString: container.getConnectionUri(), max: 12 });
-  await runMigrations(pool);
-  const db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
 
   return {
     pool,
-    db,
+    dataSource,
+    options,
     async stop() {
-      // Both, in this order. Stopping the container while a pooled connection is
-      // still open surfaces as an unhandled 57P01 that Vitest reports as a test-run
-      // error, which would hide a real failure next time.
-      await db.destroy().catch(() => undefined);
+      // Both, before the container. Stopping the container while a pooled
+      // connection is still open surfaces as an unhandled 57P01 that Vitest
+      // reports as a test-run error, which would hide a real failure next time.
+      if (dataSource.isInitialized) {
+        await dataSource.destroy().catch(() => undefined);
+      }
       if (!pool.ended) {
         await pool.end().catch(() => undefined);
       }

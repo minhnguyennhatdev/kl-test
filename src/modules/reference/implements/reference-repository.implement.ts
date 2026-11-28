@@ -1,7 +1,12 @@
-import { Inject, Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
-import { POSTGRES_PROVIDER } from '@databases/postgres/postgres.providers.js';
-import type { DB } from '@databases/postgres/schema.js';
+import { Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { Brackets, type DataSource } from 'typeorm';
+import {
+  CustomerEntity,
+  DealershipEntity,
+  ServiceTypeEntity,
+  VehicleEntity,
+} from '@databases/postgres/entities.js';
 import type {
   DealershipView,
   ReferenceQueryDto,
@@ -10,42 +15,55 @@ import type {
 } from '@modules/reference/dtos/reference.dto.js';
 import type { IReferenceRepository } from '@modules/reference/reference.interface.js';
 
+interface VehicleRow {
+  vin: string;
+  make: string;
+  model: string;
+  model_year: number | null;
+  customer_name: string;
+}
+
 @Injectable()
 export class ReferenceRepositoryImplement implements IReferenceRepository {
-  constructor(@Inject(POSTGRES_PROVIDER.DB) private readonly db: Kysely<DB>) {}
+  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
   async listDealerships(): Promise<DealershipView[]> {
-    const rows = await this.db
-      .selectFrom('dealership')
-      .select(['id', 'name', 'timezone'])
-      .orderBy('name')
-      .execute();
+    const rows = await this.dataSource.getRepository(DealershipEntity).find({
+      select: { id: true, name: true, timezone: true },
+      order: { name: 'ASC' },
+    });
 
     return rows.map((row) => ({ id: row.id, name: row.name, timezone: row.timezone }));
   }
 
   async findDealership(dealershipId: string): Promise<DealershipView | undefined> {
-    return this.db
-      .selectFrom('dealership')
-      .select(['id', 'name', 'timezone'])
-      .where('id', '=', dealershipId)
-      .executeTakeFirst();
+    const row = await this.dataSource.getRepository(DealershipEntity).findOne({
+      select: { id: true, name: true, timezone: true },
+      where: { id: dealershipId },
+    });
+
+    return row ? { id: row.id, name: row.name, timezone: row.timezone } : undefined;
   }
 
   async listServiceTypes(dealershipId: string): Promise<ServiceTypeView[]> {
-    const rows = await this.db
-      .selectFrom('service_type')
-      .select(['code', 'name', 'duration_minutes', 'required_skills', 'required_capabilities'])
-      .where('dealership_id', '=', dealershipId)
-      .orderBy('name')
-      .execute();
+    const rows = await this.dataSource.getRepository(ServiceTypeEntity).find({
+      select: {
+        code: true,
+        name: true,
+        durationMinutes: true,
+        requiredSkills: true,
+        requiredCapabilities: true,
+      },
+      where: { dealershipId },
+      order: { name: 'ASC' },
+    });
 
     return rows.map((row) => ({
       code: row.code,
       name: row.name,
-      durationMinutes: row.duration_minutes,
-      requiredSkills: row.required_skills,
-      requiredCapabilities: row.required_capabilities,
+      durationMinutes: row.durationMinutes,
+      requiredSkills: row.requiredSkills,
+      requiredCapabilities: row.requiredCapabilities,
     }));
   }
 
@@ -53,25 +71,29 @@ export class ReferenceRepositoryImplement implements IReferenceRepository {
     // A vehicle belongs to a customer, and the customer belongs to the
     // dealership; the vehicle row is deliberately tenant-free so one VIN is one
     // car everywhere (ASM-17).
-    let query = this.db
-      .selectFrom('vehicle as v')
-      .innerJoin('customer as c', 'c.id', 'v.customer_id')
-      .select(['v.vin', 'v.make', 'v.model', 'v.model_year', 'c.full_name as customer_name'])
-      .where('c.dealership_id', '=', dealershipId);
+    const query = this.dataSource
+      .createQueryBuilder(VehicleEntity, 'v')
+      .innerJoin(CustomerEntity, 'c', 'c.id = v.customerId')
+      .select('v.vin', 'vin')
+      .addSelect('v.make', 'make')
+      .addSelect('v.model', 'model')
+      .addSelect('v.modelYear', 'model_year')
+      .addSelect('c.fullName', 'customer_name')
+      .where('c.dealershipId = :dealershipId', { dealershipId });
 
     if (filter.search) {
       const term = `%${filter.search}%`;
-      query = query.where((eb) =>
-        eb.or([
-          eb('v.vin', 'ilike', term),
-          eb('v.make', 'ilike', term),
-          eb('v.model', 'ilike', term),
-          eb('c.full_name', 'ilike', term),
-        ]),
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('v.vin ILIKE :term', { term })
+            .orWhere('v.make ILIKE :term')
+            .orWhere('v.model ILIKE :term')
+            .orWhere('c.fullName ILIKE :term');
+        }),
       );
     }
 
-    const rows = await query.orderBy('v.vin').limit(filter.limit).execute();
+    const rows = await query.orderBy('v.vin').limit(filter.limit).getRawMany<VehicleRow>();
 
     return rows.map((row) => ({
       vin: row.vin,

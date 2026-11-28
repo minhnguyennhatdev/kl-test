@@ -31,7 +31,7 @@ describe('booking a service appointment', () => {
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    ({ repository, booking: service } = schedulingServices(db.db, NOW));
+    ({ repository, booking: service } = schedulingServices(db.dataSource, NOW));
   });
 
   afterAll(async () => {
