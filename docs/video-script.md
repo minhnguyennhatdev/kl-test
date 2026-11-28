@@ -89,6 +89,9 @@ London is on UTC in December, so `08:00Z` is the 08:00 on the board. Record
 between late March and late October and you must send `+01:00` instead, or you
 will quietly book the wrong hour.
 
+Two harness tabs do the same job if you would rather not cut to a terminal: book
+08:00 in one, then click 08:00 in the other.
+
 Now **don't refresh the harness.** Pick the Corsa, click the 08:00 row it is
 still showing, and book.
 
