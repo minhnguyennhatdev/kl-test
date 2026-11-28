@@ -161,6 +161,28 @@
             }
           },
           {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
             "name": "x-dealership-id",
             "in": "header",
             "required": true,
@@ -404,6 +426,17 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
             }
           },
           {
@@ -1167,10 +1200,37 @@
               ],
               "additionalProperties": false
             }
+          },
+          "page": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "limit",
+              "offset",
+              "total"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
-          "appointments"
+          "appointments",
+          "page"
         ],
         "additionalProperties": false
       },
@@ -1464,6 +1524,32 @@
               ],
               "additionalProperties": false
             }
+          },
+          "page": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "limit",
+              "offset",
+              "total"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -1472,7 +1558,8 @@
           "serviceType",
           "window",
           "granularityMinutes",
-          "slots"
+          "slots",
+          "page"
         ],
         "additionalProperties": false
       },

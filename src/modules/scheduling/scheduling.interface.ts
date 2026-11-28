@@ -5,7 +5,10 @@ import type {
 } from '@modules/scheduling/domain/assignment-strategy.js';
 import type { ResourceCalendar } from '@modules/scheduling/domain/availability.js';
 import type { OpeningSchedule } from '@modules/scheduling/domain/opening-hours.js';
-import type { AppointmentView } from '@modules/scheduling/dtos/appointment.dto.js';
+import type {
+  AppointmentList,
+  AppointmentView,
+} from '@modules/scheduling/dtos/appointment.dto.js';
 import type {
   AvailabilitySlotView,
   AvailabilityView,
@@ -57,7 +60,7 @@ export interface IBookingService {
   reschedule(command: RescheduleAppointmentCommand): Promise<RescheduleResult>;
   cancel(command: CancelAppointmentCommand): Promise<AppointmentView>;
   findById(dealershipId: string, appointmentId: string): Promise<AppointmentView>;
-  list(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentView[]>;
+  list(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentList>;
 }
 
 export const IBookingService = Symbol('IBookingService');
@@ -69,6 +72,8 @@ export interface AvailabilitySearch {
   from: Date;
   to: Date;
   granularityMinutes?: number;
+  limit?: number;
+  offset?: number;
 }
 
 export interface NearestSearch {
@@ -211,7 +216,10 @@ export interface IAppointmentRepository {
 
   findView(dealershipId: string, appointmentId: string): Promise<AppointmentView | undefined>;
 
-  listViews(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentView[]>;
+  listViews(
+    dealershipId: string,
+    filter: ListAppointmentsDto,
+  ): Promise<{ appointments: AppointmentView[]; total: number }>;
 }
 
 export const IAppointmentRepository = Symbol('IAppointmentRepository');

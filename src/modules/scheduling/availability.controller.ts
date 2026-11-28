@@ -32,6 +32,8 @@ export class AvailabilityController {
       from: new Date(query.from),
       to: new Date(query.to),
       granularityMinutes: query.granularityMinutes,
+      limit: query.limit,
+      offset: query.offset,
     });
   }
 }

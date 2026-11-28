@@ -27,8 +27,8 @@ that carry alternatives, correlation ids, Prometheus metrics, an OpenAPI documen
 generated from the schemas that validate requests, a demo client and a committed
 concurrency proof.
 
-**234 tests**, all passing: 159 unit and property tests in about 400ms with no
-Docker, and 75 integration and concurrency tests against a real PostgreSQL.
+**240 tests**, all passing: 159 unit and property tests in about 400ms with no
+Docker, and 81 integration and concurrency tests against a real PostgreSQL.
 Lint and `tsc --noEmit` are clean.
 The badge is [`.github/workflows/ci.yml`](.github/workflows/ci.yml): it runs all
 four on every push and pull request, in that order, on the Node version in
@@ -205,14 +205,19 @@ A green suite here means something.
 ## The API
 
 ```
-GET   /api/v1/dealerships/{id}/availability   advisory; may be stale
+GET   /api/v1/dealerships/{id}/availability   advisory; may be stale; paged
 POST  /api/v1/appointments                    Idempotency-Key required
-GET   /api/v1/appointments                    filtered: window, status, technician, VIN
+GET   /api/v1/appointments                    window, status, technician, VIN; paged
 GET   /api/v1/appointments/{id}
 PATCH /api/v1/appointments/{id}               reschedule
 POST  /api/v1/appointments/{id}/cancellation  retry-safe
 GET   /healthz   /readyz                      outside the prefix, for orchestrator probes
 ```
+
+Both lists take `limit` and `offset` and answer with a `page` object carrying
+`limit`, `offset` and `total`. The total describes the filter rather than the
+page, so a client can tell a short day from a short page — and it is still
+reported when the offset lands past the end.
 
 Worked examples, including every failure shape, are in
 [`requests.http`](requests.http).

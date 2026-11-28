@@ -35,6 +35,15 @@ interface CandidateRow {
 }
 
 /** The read model, shared by the single-appointment and list queries. */
+const APPOINTMENT_SOURCE = sql`
+  FROM appointment a
+  JOIN customer c      ON c.id  = a.customer_id
+  JOIN vehicle v       ON v.id  = a.vehicle_id
+  JOIN service_type st ON st.id = a.service_type_id
+  JOIN technician t    ON t.id  = a.technician_id
+  JOIN service_bay b   ON b.id  = a.service_bay_id
+`;
+
 const APPOINTMENT_VIEW = sql`
   SELECT a.id,
          a.dealership_id,
@@ -54,12 +63,7 @@ const APPOINTMENT_VIEW = sql`
          a.service_ends_at,
          upper(a.slot) AS resources_held_until,
          a.created_at
-  FROM appointment a
-  JOIN customer c      ON c.id  = a.customer_id
-  JOIN vehicle v       ON v.id  = a.vehicle_id
-  JOIN service_type st ON st.id = a.service_type_id
-  JOIN technician t    ON t.id  = a.technician_id
-  JOIN service_bay b   ON b.id  = a.service_bay_id
+  ${APPOINTMENT_SOURCE}
 `;
 
 function pgErrorOf(error: unknown): { code?: string; constraint?: string } {
@@ -551,26 +555,45 @@ export class AppointmentRepositoryImplement implements IAppointmentRepository {
     return this.viewById(this.db, dealershipId, appointmentId);
   }
 
-  async listViews(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentView[]> {
+  async listViews(
+    dealershipId: string,
+    filter: ListAppointmentsDto,
+  ): Promise<{ appointments: AppointmentView[]; total: number }> {
     const from = filter.from ?? null;
     const to = filter.to ?? null;
     const status = filter.status ?? null;
     const technicianId = filter.technicianId ?? null;
     const vin = filter.vin ?? null;
 
-    const result = await sql<AppointmentViewSource>`
-      ${APPOINTMENT_VIEW}
+    // Built once and used by both statements: a count that could drift from the
+    // rows it describes is worse than no count at all.
+    const matching = sql`
       WHERE a.dealership_id = ${dealershipId}::uuid
         AND (${from}::timestamptz IS NULL OR a.service_starts_at >= ${from}::timestamptz)
         AND (${to}::timestamptz IS NULL OR a.service_starts_at < ${to}::timestamptz)
         AND (${status}::text IS NULL OR a.status::text = ${status}::text)
         AND (${technicianId}::uuid IS NULL OR a.technician_id = ${technicianId}::uuid)
         AND (${vin}::text IS NULL OR v.vin = ${vin}::text)
-      ORDER BY a.service_starts_at, a.id
-      LIMIT ${filter.limit}
-    `.execute(this.db);
+    `;
 
-    return result.rows.map(toAppointmentView);
+    const [page, counted] = await Promise.all([
+      sql<AppointmentViewSource>`
+        ${APPOINTMENT_VIEW}
+        ${matching}
+        ORDER BY a.service_starts_at, a.id
+        LIMIT ${filter.limit} OFFSET ${filter.offset}
+      `.execute(this.db),
+      sql<{ total: number }>`
+        SELECT count(*)::int AS total
+        ${APPOINTMENT_SOURCE}
+        ${matching}
+      `.execute(this.db),
+    ]);
+
+    return {
+      appointments: page.rows.map(toAppointmentView),
+      total: counted.rows[0]?.total ?? 0,
+    };
   }
 
   private async loadDealership(

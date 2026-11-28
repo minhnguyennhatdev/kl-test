@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pageQuerySchema, pageViewSchema } from '@commons/dtos/pagination.dto.js';
 import type { AvailableSlot } from '@modules/scheduling/domain/availability.js';
 
 // z.guid() rather than z.uuid(), for the reason given in book-appointment.dto.ts.
@@ -10,6 +11,7 @@ export const availabilityQuerySchema = z.object({
   to: z.iso.datetime({ offset: true }),
   /** Overrides the configured default. Bounded so one caller cannot ask for 1-minute steps across a fortnight. */
   granularityMinutes: z.coerce.number().int().min(5).max(480).optional(),
+  ...pageQuerySchema.shape,
 });
 
 export type AvailabilityQueryDto = z.infer<typeof availabilityQuerySchema>;
@@ -40,6 +42,8 @@ export const availabilityViewSchema = z.object({
    * which is the only authority on whether a booking is legal.
    */
   slots: z.array(availabilitySlotViewSchema),
+  /** Counts the whole window, so a client can tell a short day from a short page. */
+  page: pageViewSchema,
 });
 
 export type AvailabilityView = z.infer<typeof availabilityViewSchema>;

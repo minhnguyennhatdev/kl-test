@@ -62,7 +62,7 @@ describe('the OpenAPI document', () => {
 
     expect(
       query.map((parameter) => String(parameter.name)).sort((a, b) => a.localeCompare(b)),
-    ).toEqual(['from', 'granularityMinutes', 'serviceTypeCode', 'to']);
+    ).toEqual(['from', 'granularityMinutes', 'limit', 'offset', 'serviceTypeCode', 'to']);
     expect(query.find((parameter) => parameter.name === 'granularityMinutes')).toMatchObject({
       required: false,
       schema: { type: 'integer', minimum: 5, maximum: 480 },

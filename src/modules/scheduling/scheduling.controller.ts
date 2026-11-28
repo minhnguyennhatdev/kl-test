@@ -15,7 +15,10 @@ import {
 import { DOMAIN_ERROR } from '@commons/constants/exception.js';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
 import { ROUTER } from '@configs/route.config.js';
-import type { AppointmentView } from '@modules/scheduling/dtos/appointment.dto.js';
+import type {
+  AppointmentList,
+  AppointmentView,
+} from '@modules/scheduling/dtos/appointment.dto.js';
 import {
   type BookAppointmentDto,
   appointmentIdSchema,
@@ -81,12 +84,8 @@ export class SchedulingController {
   async list(
     @Query({ schema: listAppointmentsSchema }) filter: ListAppointmentsDto,
     @Headers('x-dealership-id') principalDealershipId: string | undefined,
-  ): Promise<{ appointments: AppointmentView[] }> {
-    const appointments = await this.booking.list(
-      this.requireDealership(principalDealershipId),
-      filter,
-    );
-    return { appointments };
+  ): Promise<AppointmentList> {
+    return this.booking.list(this.requireDealership(principalDealershipId), filter);
   }
 
   @Get(ROUTER.ID)

@@ -4,6 +4,7 @@ import { DOMAIN_ERROR } from '@commons/constants/exception.js';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
 import { IClock } from '@commons/modules/clock/clock.interface.js';
 import { IMetrics } from '@commons/modules/metrics/metrics.interface.js';
+import { type PageView, pageView } from '@commons/dtos/pagination.dto.js';
 import { config } from '@configs/configuration.js';
 import { halfOpenRange } from '@databases/postgres/range.js';
 import {
@@ -62,7 +63,9 @@ export class AvailabilityServiceImplement implements IAvailabilityService {
 
     const granularityMinutes = query.granularityMinutes ?? config.AVAILABILITY.GRANULARITY_MINUTES;
     const window = this.boundedWindow(query.from, query.to);
-    const slots = window ? await this.slotsIn(context, window, granularityMinutes) : [];
+    const matching = window ? await this.slotsIn(context, window, granularityMinutes) : [];
+    const page: PageView = pageView(query, matching.length);
+    const slots = matching.slice(page.offset, page.offset + page.limit);
 
     return {
       dealershipId: context.dealership.id,
@@ -75,6 +78,7 @@ export class AvailabilityServiceImplement implements IAvailabilityService {
       window: { from: query.from.toISOString(), to: query.to.toISOString() },
       granularityMinutes,
       slots: slots.map(toSlotView),
+      page,
     };
   }
 

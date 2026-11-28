@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type DomainErrorCode, DOMAIN_ERROR } from '@commons/constants/exception.js';
+import { pageView } from '@commons/dtos/pagination.dto.js';
 import { DomainError, isDomainError } from '@commons/exceptions/domain.exception.js';
 import { IClock } from '@commons/modules/clock/clock.interface.js';
 import { IMetrics } from '@commons/modules/metrics/metrics.interface.js';
@@ -22,7 +23,10 @@ import {
 import { assertWithinOpeningHours } from '@modules/scheduling/domain/opening-hours.js';
 import type { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
 import { instantAt, localDateOf } from '@modules/scheduling/domain/zone.js';
-import type { AppointmentView } from '@modules/scheduling/dtos/appointment.dto.js';
+import type {
+  AppointmentList,
+  AppointmentView,
+} from '@modules/scheduling/dtos/appointment.dto.js';
 import type { ListAppointmentsDto } from '@modules/scheduling/dtos/list-appointments.dto.js';
 import {
   type BookAppointmentCommand,
@@ -238,8 +242,9 @@ export class BookingServiceImplement implements IBookingService {
     return appointment;
   }
 
-  async list(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentView[]> {
-    return this.repository.listViews(dealershipId, filter);
+  async list(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentList> {
+    const { appointments, total } = await this.repository.listViews(dealershipId, filter);
+    return { appointments, page: pageView(filter, total) };
   }
 
   /** Policy, calendar and candidate resolution — identical for a booking and a move. */

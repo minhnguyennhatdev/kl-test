@@ -198,15 +198,20 @@ March".
 ```
 GET    /api/v1/reference                       one read; scoped by the header
 
-GET    /api/v1/dealerships/{id}/availability   advisory; may be stale
+GET    /api/v1/dealerships/{id}/availability   advisory; may be stale; paged
 POST   /api/v1/appointments                    Idempotency-Key required
-GET    /api/v1/appointments                    window, status, technician, VIN
+GET    /api/v1/appointments                    window, status, technician, VIN; paged
 GET    /api/v1/appointments/{id}
 PATCH  /api/v1/appointments/{id}               reschedule
 POST   /api/v1/appointments/{id}/cancellation  retry-safe
 
 GET    /healthz  /readyz  /metrics  /openapi.json  /harness   outside the prefix
 ```
+
+Both lists take `limit` and `offset` and answer with a `page` object carrying
+`limit`, `offset` and `total`. The total describes the filter rather than the
+page, so a client can tell a short day from a short page — and it is still
+reported when the offset lands past the end.
 
 Failures are RFC 9457 problem+json with a stable machine-readable `type`, because
 a booking client has to tell them apart without reading English. The full list of
