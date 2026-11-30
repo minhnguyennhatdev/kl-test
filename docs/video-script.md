@@ -1,128 +1,105 @@
-# Video script — 8 minutes
+# Video script: shot list, about 9 minutes 20 seconds
 
-A shot list, not a speech. Every command below is real and has been run; nothing
-here needs to be mocked or edited around.
+A shot list, not a speech. The word-for-word version, with preflight checks and a
+troubleshooting table, is [`video-script-full.md`](video-script-full.md). Every
+command below is real.
 
 **Before recording:** `docker compose down -v && docker compose up --build -d`,
-wait for `/readyz`, and have three things open — a terminal, the harness at
-<http://localhost:3000/harness>, and `docs/adr/`.
+then wait for `/readyz`. Have these open: a title card or camera, a terminal, the
+harness at <http://localhost:3000/harness>, `docs/system-design.md` §1.1,
+`migrations/0004_appointments.sql`, `docs/ai-collaboration.md`, and the README's
+Known limitations.
+
+| Brief asks for | Segment |
+|---|---|
+| Introduction to yourself and the scenario | 0:00 |
+| System design and implementation highlights | 1:00, 2:30 |
+| AI collaboration story (1–2 minutes) | 7:15 (80 s) |
+| Demonstration | 3:40, 5:25, 6:35 |
+| What you learned, and the challenges | 8:35 |
 
 ---
 
-### 0:00 — 0:45 · The one hard thing
+### 0:00 – 0:20 · Who I am, and what I chose
 
-> "A service department sells technician hours in a bay. Both are scarce, both are
-> needed for the whole job. The brief says: before confirming, check a bay *and* a
-> qualified technician are free. Written the obvious way that's a check-then-act
-> race — two advisors both check, both see free, both book."
+Name, role, one line. "Scenario A, the Unified Service Scheduler, backend: a REST
+API on PostgreSQL that books an appointment against a bay and a qualified
+technician."
 
-Draw it. Say plainly: **this is the only genuinely hard thing in the scenario, and
-it is also the default output of a code generator.** Everything else is CRUD.
+### 0:20 – 1:00 · The one hard thing
 
-### 0:45 — 2:00 · Where the invariant lives
+Draw two advisors and one slot. "Check, then book" is a race: both check, both see
+free, both book. **This is the one genuinely hard thing in the scenario, and the
+default output of a code generator.**
 
-Open `migrations/0004_appointments.sql`. Show the three `EXCLUDE` constraints.
+### 1:00 – 2:30 · The design, and where the invariant lives
 
-> "It isn't in the service layer. It's in the schema. A double-booked technician,
-> bay or vehicle is unrepresentable — from this service, from a future admin tool,
-> from a migration, from psql at 2am."
+`system-design.md` §1.1 for fifteen seconds. Availability is the read side,
+appointment the write side, and the dependency runs one way. The rules are a pure
+domain, tested in about a second.
 
-Point at `WHERE (status <> 'CANCELLED')` — that one predicate is what makes a
-cancellation free the slot instantly, with no second code path.
+Then `0004_appointments.sql`:
 
-Point at the half-open range `[start, end)`.
+- **The three `EXCLUDE` constraints.** A double booking is a row Postgres refuses
+  to store.
+- **`WHERE (status <> 'CANCELLED')`.** This one predicate is the whole
+  cancellation feature.
+- **Half-open `[)`.** Nine-to-ten and ten-to-eleven are adjacent, not overlapping.
 
-> "Half-open is load-bearing. 9-to-10 and 10-to-11 are adjacent, not overlapping.
-> Make the upper bound inclusive and every back-to-back booking in the workshop is
-> rejected."
-
-### 2:00 — 3:15 · Prove it, with no application code
+### 2:30 – 3:40 · Prove it, with no application code
 
 ```bash
 npm run test:int -- appointment-constraints
 ```
 
-> "M1 was the schema and these tests, before a line of application code. They
-> contain none — they're SQL against a real PostgreSQL in Testcontainers. Twelve
-> simultaneous inserts for the last slot: one wins, eleven get 23P01."
+Raw SQL against a real PostgreSQL. Twelve simultaneous inserts: one wins, eleven
+get `23P01`. Then G4: a deadlock, and why the write path retries whole
+transactions.
 
-Scroll to `G4 · deadlocks when two bookings reach for each other's resources`.
+### 3:40 – 5:25 · The demo
 
-> "And this one is why the write path retries whole transactions rather than just
-> candidate pairs."
+1. Interim service, **Find slots**: capacity 4, shown in the dealership's hours.
+2. Golf at 09:00, **Book**: overlapping rows drop from 4 to 3. Car, job and time
+   only; the system assigns the rest.
+3. Golf at 09:30: `409 vehicle-already-booked`. Problem+JSON, so the client branches
+   on `type`.
+4. EV battery health, list left on screen. A `curl` takes 08:00 behind its back.
+   Corsa at 08:00 from the stale list: `409 no-qualified-technician`, with three
+   alternatives, the first at exactly 10:00.
+5. Refresh: 08:00 is gone. Book the 10:00 alternative, then cancel everything; the
+   rows come back.
 
-### 3:15 — 5:00 · The demo
-
-Harness. Pick a date, **Find slots**.
-
-> "Availability is advisory and says so. Capacity four means four of these could be
-> booked at once. Times are the dealership's clock, not mine — I'm seven hours
-> ahead of Reading and the server knows which of us is right."
-
-Book one. Watch capacity drop 4 → 3 on the overlapping rows.
-
-Book the same vehicle into an overlapping slot → `409 vehicle-already-booked`.
-
-> "Problem+JSON, RFC 9457. The client branches on `type`, never on the English."
-
-Switch to **EV battery health** — one qualified technician, one EV bay. Book it,
-then try again:
-
-> "409 `no-qualified-technician`, and it carries the three nearest bookable starts.
-> The advisor can offer them while the customer is still on the phone. Notice the
-> first alternative ends exactly when the booked one starts — adjacent is not
-> overlapping, all the way out to the UI."
-
-Cancel it. The slot returns.
-
-### 5:00 — 6:15 · The race, for real
+### 5:25 – 6:35 · The race, for real
 
 ```bash
 RACE_ATTEMPTS=24 npm run race
 ```
 
-> "Twenty-four simultaneous bookings for one slot, over HTTP, through everything a
-> real client touches. Availability advertised capacity four. Four got in. Twenty
-> were told why, in machine-readable form. And then the script asks the *database*
-> — not the service that just wrote to it — whether any technician, bay or vehicle
-> is double-booked. Zero."
+Capacity 4 advertised, 4 booked, 20 told why, and zero double bookings according
+to the database itself. A committed test, not a rehearsed demo.
 
-> "This script is committed. It isn't a demo I rehearsed; it's a test you can
-> re-run, and it found three real bugs while I was building this."
+### 6:35 – 7:15 · Operability
 
-### 6:15 — 7:00 · Operability
+`/metrics`: conflicts by reason, and bay utilisation. One correlation id from a
+response, then the same id in `docker compose logs`. `/readyz` checks pending
+migrations.
 
-```bash
-curl -s localhost:3000/metrics | grep -E 'booking_conflicts|bay_utilisation'
-```
+### 7:15 – 8:35 · How it was built with AI
 
-> "`booking_conflicts_total` by reason, because a spike in `slot-unavailable` and a
-> spike in `no-bay-available` are different pages. `bay_utilisation_ratio` is the
-> business number: sold bay-minutes over sellable ones, per dealership, in its own
-> time zone."
+**Strategy:** the AI as a design adversary first (36 scenarios, 18 ambiguities);
+no rule accepted without a test that fails when the rule is removed; checked by
+mutation.
 
-Show a failing request's `x-correlation-id`, then the same id in the logs.
+**Three catches:** `z.uuid()` against real seed ids; the twenty-line probe that
+overturned a confident argument; predictable fixture ids exposing a hidden
+deadlock.
 
-`/readyz` → mention it reports *pending migrations*, so a replica ahead of the
-schema refuses traffic rather than failing bookings.
+### 8:35 – 9:20 · What I learned, and what was hard
 
-### 7:00 — 8:00 · How it was built, and what I'd fix
-
-Open `docs/ai-collaboration.md`.
-
-> "This was built with AI, and the log is the honest version. Three entries matter."
-
-1. **`z.uuid()` vs `z.guid()`** — 152 green tests, and the first real HTTP request
-   returned 400. The fixtures and the code shared the same wrong assumption.
-   *Tests written alongside code inherit its blind spots.*
-2. **The Postgres probe** — I reasoned my way to a confident, wrong conclusion
-   about MVCC and a two-statement workaround. A twenty-line probe against a real
-   database overturned it in two minutes. *The database was sitting right there.*
-3. **Deterministic fixture ids** — fixing a flake immediately exposed an
-   intermittent 500 the randomness had been hiding.
-
-End on the limitations, from the README: greedy assignment past the pair cap, no
-overrun cascade, an outbox with no relay.
-
-> "Those are written down, not discovered. If I had another week, the first one is
-> a matching pass over the whole candidate set."
+- **Learned:** put the invariant where it can't be skipped; read the log before
+  trusting a theory; comfortable fixtures only test the comfortable case.
+- **Hardest:** contention. Moving on instead of waiting took the race from ten
+  seconds to under two.
+- **Left:** greedy assignment past 8 pairs, no overrun cascade, and on this branch
+  the last-slot double-click returns a 409. Next week's first job is a matching
+  pass over every candidate.

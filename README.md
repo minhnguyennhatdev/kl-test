@@ -383,7 +383,7 @@ Named here rather than left to be discovered.
 
 The brief is deliberately ambiguous and asks for assumptions to be documented.
 All 18 are listed with the cost of reversing each one in
-[`docs/build-plan.md` §1](docs/build-plan.md#1-assumption-register).
+[`docs/system-design.md` §7](docs/system-design.md#7-ambiguities-and-assumptions).
 The ones that shape the schema:
 
 - a service occupies **one technician and one bay for its whole duration**;
@@ -448,7 +448,8 @@ harness that rendered an 08:00 Reading slot as 15:00, found by opening the page
 rather than by any test.
 
 **What the AI was genuinely better at:** migration boilerplate, fixtures, the
-mechanical parts of the Kysely schema types, Zod-to-OpenAPI plumbing.
+mechanical parts of the data layer (first the Kysely schema types, later the move to
+TypeORM entities), Zod-to-OpenAPI plumbing.
 **Where it needed direction:** anything that was a decision rather than a pattern —
 bound inclusivity, which statuses release a slot, whether readiness should be
 allowed to self-heal, and whether to wait or move on under contention.

@@ -1,22 +1,32 @@
 # System design: Unified Service Scheduler
 
-This document describes **this repository**: the NestJS service that books
-dealership service appointments. It covers the brief's six requirements in this
-order:
+This document describes **this repository**: the NestJS service that implements
+Scenario A of the Keyloop brief, the Unified Service Scheduler, as the backend
+layer. It covers everything the brief asks of a System Design Document:
 
-| # | Required | Section |
-|---|---|---|
-| 1 | An architecture diagram | [§1](#1-architecture) |
-| 2 | Each component's role | [§2](#2-components-module-by-module) |
-| 3 | The data flow | [§3](#3-data-flow) |
-| 4 | The technologies chosen, and why | [§4](#4-technologies) |
-| 5 | The observability strategy | [§5](#5-observability) |
-| 6 | How GenAI was used in the design phase | [§6](#6-how-genai-was-used-in-the-design-phase) |
+| Brief asks for | Section |
+|---|---|
+| An architecture diagram | [§1](#1-architecture) |
+| A brief description of each component's role | [§2](#2-components-module-by-module) |
+| An explanation of the data flow | [§3](#3-data-flow) |
+| Chosen technologies, with justifications | [§4](#4-technologies) |
+| The observability strategy | [§5](#5-observability) |
+| How GenAI assisted the design phase | [§6](#6-how-genai-was-used-in-the-design-phase) |
+| Assumptions made where a requirement is unclear | [§7](#7-ambiguities-and-assumptions) |
+| Scalability, performance, reliability, maintainability ("build for the future") | [§8](#8-building-for-the-future) |
+
+The brief's three core requirements map to the code like this:
+
+| Requirement | Where it is met |
+|---|---|
+| **R1** Resource-constrained booking: vehicle, service type, dealership, desired time | `POST /appointments` takes exactly those four ([§3.2](#32-booking-post-appointments)). The technician and bay are assigned by the system. |
+| **R2** Real-time availability check: a bay **and** a qualified technician for the **entire** duration | `planSlot` and `findCandidates` choose candidates; three exclusion constraints make the check atomic with the write ([§3.3](#33-the-write-transaction), [§2.3](#23-database-layer-databasespostgres-migrations)). |
+| **R3** Confirmed appointment record: customer, vehicle, technician, bay | The `appointment` row, written in the same transaction as its audit event and outbox message, and returned as `AppointmentView`. |
 
 Related documents:
 
-- The assumptions the design rests on: [`build-plan.md` §1](build-plan.md#1-assumption-register).
-- What the users need: [`user-stories.md`](user-stories.md).
+- The requirements as user stories with acceptance criteria: [`user-stories.md`](user-stories.md).
+- The build plan, test matrix and cut lines: [`build-plan.md`](build-plan.md).
 - Why each decision went the way it did: the [ADRs](adr/).
 - How to run it: [`README.md`](../README.md).
 
@@ -549,3 +559,113 @@ outside the AI confirmed it.
 - The rule that a test must be seen to fail before it counts. For example, the
   half-open `<` was mutated to `<=` and three tests went red.
 - Deciding what *not* to build: tracing, the overrun cascade, bulk reassignment.
+
+---
+
+## 7. Ambiguities and assumptions
+
+The brief asks for a reasonable assumption wherever a requirement is unclear.
+This build makes 18. "Reverse" is what it would cost to change the assumption:
+**core** means the schema or the central design depends on it, **expensive**
+means a rework, and **cheap** means configuration or a new column.
+
+| # | Ambiguity | Assumption taken | Reverse |
+|---|---|---|---|
+| ASM-1 | Who picks the technician and bay? | **The system assigns them.** The request carries vehicle, service type, dealership and desired time only, exactly as R1 words it. `preferredTechnicianId` is a soft hint that reorders candidates and never makes an unqualified or busy technician eligible. | cheap |
+| ASM-2 | Is finding a free time in scope? | **Yes.** `GET /availability` is advisory and may be stale; `POST /appointments` is authoritative. This split is the central design idea and the module boundary. | core |
+| ASM-3 | What happens on a conflict? | **409 with the three nearest viable alternatives**, so an advisor can offer them while the customer is on the phone. | cheap |
+| ASM-4 | Several services in one appointment? | **One service type per appointment.** A bundle changes duration, the union of required skills, and possibly the number of resources. | expensive |
+| ASM-5 | Where does duration come from? | **A fixed property of the service type.** Per-model labour times exist in a real dealer system; an override field is reserved and unused. | cheap |
+| ASM-6 | Can a technician work two cars at once? | **No.** One technician, one vehicle, for the whole duration. | core |
+| ASM-7 | How long is a bay occupied? | **The whole duration**, not just lift time. | core |
+| ASM-8 | What does "qualified" mean? | **Set containment**: the technician holds every skill the service type requires. Certification expiry is a future column, not enforced. | cheap |
+| ASM-9 | Opening hours and shifts? | **In scope and modelled.** The brief never mentions them; without them the system books a service at 3 am on Christmas Day. | core |
+| ASM-10 | Multi-day services? | **Not supported.** A booking fits inside one opening window and one shift. Bodywork is excluded. | expensive |
+| ASM-11 | Turnaround time between jobs? | **Per dealership, default 0.** Held as part of the blocking range, so the same constraint enforces it. | cheap |
+| ASM-12 | How soon, and how far ahead? | **At least 2 hours ahead, at most 90 days out.** Both configurable. | cheap |
+| ASM-13 | Who is "a user"? | **A service advisor**, through an advisor-facing API. Auth is stubbed as a header carrying a dealership scope; the identity-provider seam is not wired. | cheap |
+| ASM-14 | One dealership or many? | **Many.** Every query is scoped by `dealership_id`, which is also the natural sharding key (§8). | core |
+| ASM-15 | Cancellation rules? | **Any time, free, slot released immediately.** | cheap |
+| ASM-16 | Notifications? | **Out of scope**, behind an `appointment.confirmed` outbox row written in the booking transaction. | cheap |
+| ASM-17 | Can a vehicle be double-booked? | **No.** A car can't be on two ramps at once, at any dealership. Not in the brief; true in the domain. A third exclusion constraint enforces it. | core |
+| ASM-18 | Parts, loan cars, drop-off or wait? | **Out of scope**, named as the seam to the Supply domain. | cheap |
+
+Two further decisions that aren't obvious:
+
+- **`NO_SHOW` keeps its slot; only `CANCELLED` frees it.** The workshop's time was
+  set aside, and the customer may still arrive. It is a single predicate on the
+  exclusion constraints.
+- **Technician shifts are stored as concrete time ranges**, not recurrence rules
+  evaluated per query. Recurrence plus exceptions plus daylight saving is a
+  correctness minefield; concrete ranges make availability an ordinary range
+  query.
+
+---
+
+## 8. Building for the future
+
+The brief asks the design to consider scalability, performance, reliability,
+maintainability and observability. Observability is §5; the other four follow.
+
+**Scalability.**
+
+- The API holds no state between requests. Instances can be added behind a load
+  balancer with no coordination, because the invariant lives in the database,
+  not in any one process.
+- Reads scale sideways. Availability is advisory by design, so it can be served
+  from a read replica at no cost to correctness. Writes stay on the primary,
+  where the exclusion constraints decide.
+- **`dealership_id` is the sharding key.** No operation crosses a dealership,
+  so the data partitions along a line the business already draws (ASM-14).
+
+**Performance.**
+
+- Availability costs **five queries whatever the window**. Every shift, booking
+  and blackout touching the window is fetched once and subtracted in memory. A
+  test asserts that an hour and a week cost the same.
+- Under contention, a write moves on rather than queueing. A short
+  `lock_timeout` turns a wait on someone else's uncommitted row into "try the
+  next pair". Lowering it from 1500 ms to 500 ms took a twelve-way race from
+  8–10 s to under 2 s, with more bookings succeeding.
+- The first thing to break under load is one hot slot, such as 08:00 on a
+  Monday. The levers are configuration (`BOOKING_LOCK_TIMEOUT_MS`,
+  `BOOKING_MAX_CANDIDATE_PAIRS`, `BOOKING_PLAN_ATTEMPTS`), and `scripts/race.ts`
+  measures any change to them.
+
+**Reliability.**
+
+- Correctness doesn't depend on the application. A double booking is impossible
+  from this service, a future admin tool, a migration or `psql`.
+- Every way a write can lose a race is translated, never leaked as a 500:
+  - `23P01` and `55P03` → try the next pair
+  - `40P01` → retry the transaction
+  - `57014` → `409`
+- Idempotency keys share the booking's transaction, so a crash mid-booking
+  leaves nothing behind and a retry is safe. The audit event and outbox message
+  commit with the booking or not at all.
+- Migrations are forward-only and run before the API starts. `/readyz` refuses
+  traffic while any are pending. Shutdown hooks drain in-flight bookings during
+  a rolling deploy.
+
+**Maintainability.**
+
+- **Two feature modules** follow the read/write split, with one allowed
+  dependency (`appointment → availability`).
+- **The business rules are pure** and tested in about a second with no Docker:
+  159 unit and property tests.
+- **The invariant is tested in SQL alone**, against a real PostgreSQL, with no
+  application code involved.
+- **One Zod schema per payload** validates requests, types the handler and
+  generates the OpenAPI document. A test fails if the committed contract drifts.
+- **Every route path lives in `ROUTER`**, and every error code has a single
+  status mapping.
+- **Every decision that wasn't obvious has an ADR.**
+
+**Known limits**, stated rather than discovered:
+
+- Assignment is greedy past a cap of 8 candidate pairs (B5).
+- An overrun doesn't push the day back (D4).
+- Nothing relays the outbox yet.
+- A sick technician's booked jobs aren't reassigned (F1).
+- Auth is stubbed.
+- On this branch, a retried booking that took the last pair gets a 409 (§3.3).
