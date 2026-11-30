@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DOMAIN_ERROR } from '@commons/constants/exception.js';
-import { availabilitySlotViewSchema } from '@modules/scheduling/dtos/availability.dto.js';
+import { availabilitySlotViewSchema } from '@modules/availability/dtos/availability.dto.js';
 
 /**
  * RFC 9457. `type` is the stable slug a client branches on, so the document

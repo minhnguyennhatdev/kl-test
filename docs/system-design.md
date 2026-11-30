@@ -57,21 +57,37 @@ the README.
 | Routes | `src/configs/route.config.ts` | Defines every path, as `ROUTER` | Be bypassed: controllers never carry a path literal |
 | Cross-cutting | `src/commons/` | Correlation id, logger, metrics, clock, error filter, OpenAPI and harness | Know about appointments |
 | Controllers | `src/modules/*/*.controller.ts` | Read headers, map the validated DTO to a command, choose the status code | Decide anything |
-| Services | `src/modules/scheduling/{booking,availability}.service.ts`, `src/modules/reference/reference.service.ts` | Run the use case: scope check, load context, apply the domain rules, call the repository, translate the outcome | Write SQL |
-| Domain | `src/modules/scheduling/domain/` | Hold the pure rules: time slots, opening hours, booking policy, qualification, assignment order, availability arithmetic | Use I/O, the clock or Nest decorators |
-| Repositories | `src/modules/scheduling/*.repository.ts`, `src/modules/reference/reference.repository.ts` | Run SQL, own transactions and savepoints, translate SQLSTATEs | Apply business policy |
+| Services | `src/modules/appointment/booking.service.ts`, `src/modules/availability/availability.service.ts`, `src/modules/reference/reference.service.ts` | Run the use case: scope check, load context, apply the domain rules, call the repository, translate the outcome | Write SQL |
+| Domain | `src/commons/time/`, `src/modules/availability/domain/`, `src/modules/appointment/domain/` | Hold the pure rules: time slots and zones; opening hours and availability arithmetic; booking policy, status machine, qualification and assignment order | Use I/O, the clock or Nest decorators |
+| Repositories | `src/modules/{appointment,availability,reference}/*.repository.ts` | Run SQL, own transactions and savepoints, translate SQLSTATEs | Apply business policy |
 | Database | `src/databases/postgres/`, `migrations/*.sql` | Provide the connection, entities and range helpers; the schema enforces the invariant | — |
 
-Services are plain `@Injectable()` classes that receive their dependencies by
-class ([ADR 0001](adr/0001-layering.md)):
+Booking lives in two feature modules, matching the two halves of
+[ADR 0003](adr/0003-advisory-reads-authoritative-writes.md):
+
+- **`availability`** is the advisory read side. It owns the dealership calendar
+  (time zone, opening hours, turnaround buffer), service-type lookup, the slot
+  grid and the nearest alternatives. It exports only `AvailabilityService`.
+- **`appointment`** is the authoritative write side: book, reschedule, cancel and
+  read. It imports `AvailabilityModule` and reaches dealerships, service types
+  and alternatives through `AvailabilityService`.
+
+The dependency runs one way. Nothing in `availability` imports from
+`appointment`. Services are plain `@Injectable()` classes that receive their
+dependencies by class ([ADR 0001](adr/0001-layering.md)):
 
 ```
-SchedulingController   ──► BookingService ──┬──► AppointmentRepository
-                                            ├──► AvailabilityService ──┬──► AppointmentRepository
-                                            ├──► ClockService          ├──► AvailabilityRepository
-                                            └──► MetricsService        ├──► ClockService
-AvailabilityController ──► AvailabilityService                         └──► MetricsService
-ReferenceController    ──► ReferenceService ──► ReferenceRepository
+AppointmentModule ─────────────────────────────── imports ──► AvailabilityModule
+  AppointmentController ─► BookingService ─┬─► AvailabilityService ◄─ AvailabilityController
+                                           │     ├─► AvailabilityRepository
+                                           │     ├─► ClockService
+                                           │     └─► MetricsService
+                                           ├─► AppointmentRepository
+                                           ├─► ClockService
+                                           └─► MetricsService
+
+ReferenceModule
+  ReferenceController ─► ReferenceService ─► ReferenceRepository
 ```
 
 ---
@@ -121,12 +137,12 @@ dealership-scope-violation` on a mismatch.
 | Route | Controller → service | Repository work |
 |---|---|---|
 | `GET /api/v1/reference` | `ReferenceController.load` → `ReferenceService.load` | Without a header: the list of dealerships. With one: that dealership, its service types, and its vehicles (`search`, `limit`). |
-| `GET /api/v1/dealerships/:id/availability` | `AvailabilityController.search` → `AvailabilityService.search` | `AppointmentRepository.loadServiceContext`, then `AvailabilityRepository.loadCalendars`. See §6. |
-| `POST /api/v1/appointments` | `SchedulingController.book` → `BookingService.book` | `loadContext`, then `findCandidates` and `createAppointment`, possibly several times. See §5. |
-| `PATCH /api/v1/appointments/:id` | `SchedulingController.reschedule` → `BookingService.reschedule` | `loadAppointment`, then `findCandidates` and `reschedule`. See §7. |
-| `POST /api/v1/appointments/:id/cancellation` | `SchedulingController.cancel` → `BookingService.cancel` | `loadAppointment`, then `cancel`. See §7. |
-| `GET /api/v1/appointments` | `SchedulingController.list` → `BookingService.list` | `listViews`, filtered by window, status, technician and VIN. |
-| `GET /api/v1/appointments/:id` | `SchedulingController.findOne` → `BookingService.findById` | `findView` |
+| `GET /api/v1/dealerships/:id/availability` | `AvailabilityController.search` → `AvailabilityService.search` | `AvailabilityRepository.loadServiceContext`, then `loadCalendars`. See §6. |
+| `POST /api/v1/appointments` | `AppointmentController.book` → `BookingService.book` | `AvailabilityService.serviceContext` and `AppointmentRepository.loadVehicleOwner`, then `findCandidates` and `createAppointment`, possibly several times. See §5. |
+| `PATCH /api/v1/appointments/:id` | `AppointmentController.reschedule` → `BookingService.reschedule` | `loadAppointment` and `AvailabilityService.dealershipCalendar`, then `findCandidates` and `reschedule`. See §7. |
+| `POST /api/v1/appointments/:id/cancellation` | `AppointmentController.cancel` → `BookingService.cancel` | `loadAppointment`, then `cancel`. See §7. |
+| `GET /api/v1/appointments` | `AppointmentController.list` → `BookingService.list` | `listViews`, filtered by window, status, technician and VIN. |
+| `GET /api/v1/appointments/:id` | `AppointmentController.findOne` → `BookingService.findById` | `findView` |
 
 ---
 
@@ -153,9 +169,12 @@ bay to book: the system assigns both.
 book(command)
  │
  ├─ scope check ─────────────────────────────── 403 dealership-scope-violation
- ├─ repository.loadContext ──────────────────── 404 dealership/vehicle-not-found
- │    dealership + opening schedule,             422 service-not-offered
- │    vehicle + customer, service type
+ ├─ in parallel:
+ │    availability.serviceContext ────────────── 404 dealership-not-found
+ │      dealership + opening schedule,           422 service-not-offered
+ │      service type
+ │    repository.loadVehicleOwner ────────────── 404 vehicle-not-found
+ │      vehicle + customer, this dealership only
  │
  └─ recordingRefusals( loop attempt = 1 … BOOKING_PLAN_ATTEMPTS )
       │
@@ -259,7 +278,7 @@ Each design choice here closes a specific failure:
 ```
 AvailabilityService.search(query)            ── timed: availability_search_duration_seconds
  ├─ scope check ─────────────────────────── 403
- ├─ appointments.loadServiceContext          dealership, schedule, service type
+ ├─ calendars.loadServiceContext             dealership, schedule, service type
  ├─ boundedWindow(from, to)                  to > from, otherwise 422 invalid-time-slot
  │                                           ≤ AVAILABILITY_MAX_WINDOW_DAYS, otherwise 422
  │                                           clipped to the booking horizon
@@ -299,7 +318,8 @@ uses those as the 409's alternatives.
 
 1. `loadAppointment` checks that the appointment belongs to the caller's
    dealership. It must be `CONFIRMED`; otherwise the answer is `409
-   illegal-status-transition`.
+   illegal-status-transition`. The dealership calendar then comes from
+   `AvailabilityService.dealershipCalendar`.
 2. The service runs the same `planSlot` as a booking, with
    `excludeAppointmentId`, so the appointment's own current slot does not count
    against it.

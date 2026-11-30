@@ -52,9 +52,14 @@ service. OpenTelemetry was planned and deliberately cut; see ADR 0006.
 - **Nothing reads the system clock directly.** Inject `ClockService`
   (`@commons/modules/clock/clock.service.js`); tests use `FixedClock` from
   `tests/support/fixed-clock.ts`.
-- **`src/modules/scheduling/domain` stays pure**: no Nest decorators, no I/O, no clock
-  reads, and imports from `common/errors` and `common/time` only. It is tested
-  without Docker in milliseconds, and that is only possible while it stays pure.
+- **Every `domain/` folder stays pure** (`src/modules/appointment/domain`,
+  `src/modules/availability/domain`, and `src/commons/time`): no Nest decorators,
+  no I/O, no clock reads. They import from `@commons/exceptions`, `@commons/time`
+  and another feature's `domain/` only. They are tested without Docker in
+  milliseconds, and that is only possible while they stay pure.
+- **`appointment` depends on `availability`, never the reverse.** The appointment
+  module reaches dealerships, service types and alternatives through the exported
+  `AvailabilityService`; nothing in `availability` imports from `appointment`.
 - **Retrying a candidate resource after a 23P01 needs a `SAVEPOINT`.** A constraint
   violation aborts the whole transaction in Postgres; without a savepoint the retry
   fails with 25P02.

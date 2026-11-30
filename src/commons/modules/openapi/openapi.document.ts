@@ -6,15 +6,15 @@ import {
   appointmentListSchema,
   appointmentViewSchema,
   rescheduleResultSchema,
-} from '@modules/scheduling/dtos/appointment.dto.js';
+} from '@modules/appointment/dtos/appointment.dto.js';
 import {
   availabilityQuerySchema,
   availabilityViewSchema,
-} from '@modules/scheduling/dtos/availability.dto.js';
-import { bookAppointmentSchema } from '@modules/scheduling/dtos/book-appointment.dto.js';
-import { cancelAppointmentSchema } from '@modules/scheduling/dtos/cancel-appointment.dto.js';
-import { listAppointmentsSchema } from '@modules/scheduling/dtos/list-appointments.dto.js';
-import { rescheduleAppointmentSchema } from '@modules/scheduling/dtos/reschedule-appointment.dto.js';
+} from '@modules/availability/dtos/availability.dto.js';
+import { bookAppointmentSchema } from '@modules/appointment/dtos/book-appointment.dto.js';
+import { cancelAppointmentSchema } from '@modules/appointment/dtos/cancel-appointment.dto.js';
+import { listAppointmentsSchema } from '@modules/appointment/dtos/list-appointments.dto.js';
+import { rescheduleAppointmentSchema } from '@modules/appointment/dtos/reschedule-appointment.dto.js';
 import {
   referenceQuerySchema,
   referenceViewSchema,

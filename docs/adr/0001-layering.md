@@ -48,9 +48,8 @@ src/
 │                                 schema.ts · migrator.ts · range.ts
 ├── modules/
 │   ├── health/                   health.module · health.controller · indicators/
-│   └── scheduling/               the feature
-│       ├── scheduling.module.ts
-│       └── domain/               pure rules — no Nest, no I/O, no clock reads
+│   ├── availability/             availability.module.ts · domain/ (pure)
+│   └── appointment/              appointment.module.ts · domain/ (pure)
 └── cli/                          migrate and seed entrypoints
 ```
 
@@ -75,14 +74,15 @@ Adopted along with the folders:
 | `console.warn('--CONFIG--', config)` on boot | removed | The object holds a database URL with credentials in it. |
 | Jest, `rootDir: src` | Vitest | What the Nest 12 scaffold ships. Unit specs still sit beside the code, as in the kit. |
 | no `test/` directory | `test/` for the Testcontainers suites | They need a real PostgreSQL and a separate Vitest config, and must stay out of the fast default `npm test`. |
-| no domain layer | `modules/scheduling/domain/` | The kit has no feature with rules worth isolating; this one does. The folder sits beside the feature's services and repositories, so it extends the convention rather than contradicting it. |
+| no domain layer | `modules/<feature>/domain/`, plus `commons/time/` | The kit has no feature with rules worth isolating; this one does. Each folder sits beside its feature's services and repositories, so it extends the convention rather than contradicting it. Time primitives both features need live in `commons/time/`. |
+| one module per feature | `availability` and `appointment` as two modules, one-way | Booking was first one `scheduling` module holding both halves of ADR 0003. Split so the advisory read side and the authoritative write side are separate modules. `AppointmentModule` imports `AvailabilityModule` and uses its exported `AvailabilityService`; dealership and service-type loading moved to the availability side so the dependency only runs one way. |
 | Interface + `Symbol` token + `implements/` for every provider | plain `@Injectable()` classes, injected by class | Every token had exactly one production implementation, so the interface, the token, the `Provider` object and the `implements/` file were four places to change for one class. Test doubles subclass or stand in for the class from `tests/support/`. Adopted at first, removed once the indirection had shown it bought nothing. |
 
 ## Consequences
 
 - A reviewer who knows the kit can navigate this repository without being told how.
 - The dependency rule survives and is narrower than before:
-  `modules/scheduling/domain` imports from `@commons` and nothing else. No Nest
+  each `domain/` folder imports from `@commons` (and another feature's `domain/`) and nothing else. No Nest
   decorator, no I/O, no `Date.now()` — time arrives through the injected `ClockService`.
   That is what keeps `npm test` free of Docker, at ~200ms for 102 tests.
 - Aliases mean the build is now two steps (`nest build && tsc-alias`). Forgetting

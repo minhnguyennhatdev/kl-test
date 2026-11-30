@@ -96,12 +96,13 @@ src/
 │   ├── exceptions/          DomainError
 │   ├── filters/             problem+json
 │   ├── interceptors/        RED metrics, labelled by route pattern
-│   └── modules/
-│       ├── clock/           ClockService
-│       ├── correlation/     AsyncLocalStorage request context
-│       ├── logger/          SystemLogger (Pino)
-│       ├── metrics/         MetricsService (Prometheus)
-│       └── openapi/         generated contract, and the demo harness route
+│   ├── modules/
+│   │   ├── clock/           ClockService
+│   │   ├── correlation/     AsyncLocalStorage request context
+│   │   ├── logger/          SystemLogger (Pino)
+│   │   ├── metrics/         MetricsService (Prometheus)
+│   │   └── openapi/         generated contract, and the demo harness route
+│   └── time/                pure: half-open TimeSlot algebra, IANA zone helpers
 ├── configs/
 │   ├── configuration.ts     frozen `config`, Zod-validated at import
 │   ├── root.config.ts       RootModules
@@ -112,14 +113,20 @@ src/
 │                            schema · migrator · range
 ├── modules/
 │   ├── health/              liveness and readiness
-│   └── scheduling/          the feature
-│       ├── scheduling.module.ts
-│       ├── scheduling.types.ts       commands, results, repository shapes
-│       ├── *.controller.ts           HTTP, Zod-validated
-│       ├── *.service.ts              booking + availability use cases
-│       ├── *.repository.ts           TypeORM reads and writes, SQL
-│       ├── dtos/            Zod schemas; the OpenAPI document is generated from these
-│       └── domain/          pure rules — no Nest, no I/O, no clock reads
+│   ├── reference/           the catalogue a booking is assembled from
+│   ├── availability/        the advisory read side: free starts, alternatives,
+│   │                        and the dealership calendar both come from
+│   │   ├── availability.module.ts    exports AvailabilityService only
+│   │   ├── availability.types.ts     queries, ServiceContext, calendar shapes
+│   │   ├── availability.controller.ts · .service.ts · .repository.ts
+│   │   ├── dtos/            Zod schemas; the OpenAPI document is generated from these
+│   │   └── domain/          pure: opening hours, slot arithmetic
+│   └── appointment/         the authoritative write side: book, move, cancel, read
+│       ├── appointment.module.ts     imports AvailabilityModule
+│       ├── appointment.types.ts      commands, results, repository shapes
+│       ├── appointment.controller.ts · booking.service.ts · appointment.repository.ts
+│       ├── dtos/
+│       └── domain/          pure: booking policy, status machine, assignment
 └── cli/                     migrate, seed, openapi — compiled so they ship in the image
 
 migrations/                  plain forward-only SQL. 0004 holds the invariant
@@ -173,18 +180,20 @@ workshop:
 
 ## The rules, and why they are pure
 
-`src/modules/scheduling/domain/` holds the rules, and nothing else. No Nest decorator, no
-I/O, no call to `Date.now()` — time arrives through the injected `CLOCK` port — so
-the whole layer is exercised without Docker in under a second.
+The rules live in three pure folders, and nothing else lives there: `src/commons/time/`
+(time primitives), `src/modules/availability/domain/` and
+`src/modules/appointment/domain/`. No Nest decorator, no I/O, no call to `Date.now()`
+— time arrives through the injected `ClockService` — so all of it is exercised
+without Docker in under a second.
 
 | Module | Rule it owns |
 |---|---|
-| `time-slot.ts` | Half-open `[start, end)` interval algebra: overlap, adjacency, containment, turnaround buffers. Durations are added in absolute milliseconds. |
-| `zone.ts` | The only place wall-clock time meets absolute time, through the dealership's IANA zone. |
-| `opening-hours.ts` | Weekly windows, lunch splits, dated exceptions. A job must fit inside **one** window. |
-| `qualification.ts` | Set containment of skills and capabilities, with the missing items reported for the error response. |
-| `booking-policy.ts` | Lead time, booking horizon, single-calendar-day, shift coverage, the service-to-blocking-range conversion. |
-| `appointment-status.ts` | The status machine, and `holdsResources()` mirroring the exclusion-constraint predicate. |
+| `commons/time/time-slot.ts` | Half-open `[start, end)` interval algebra: overlap, adjacency, containment, turnaround buffers. Durations are added in absolute milliseconds. |
+| `commons/time/zone.ts` | The only place wall-clock time meets absolute time, through the dealership's IANA zone. |
+| `availability/domain/opening-hours.ts` | Weekly windows, lunch splits, dated exceptions. A job must fit inside **one** window. |
+| `appointment/domain/qualification.ts` | Set containment of skills and capabilities, with the missing items reported for the error response. |
+| `appointment/domain/booking-policy.ts` | Lead time, booking horizon, single-calendar-day, shift coverage, the service-to-blocking-range conversion. |
+| `appointment/domain/appointment-status.ts` | The status machine, and `holdsResources()` mirroring the exclusion-constraint predicate. |
 
 Two of those tests are worth calling out:
 
@@ -347,7 +356,7 @@ Named here rather than left to be discovered.
 
 | | |
 |---|---|
-| **B5 — greedy assignment** | Candidate pairs are tried in order and the list is capped (`BOOKING_MAX_CANDIDATE_PAIRS`, default 8). A feasible pair beyond the cap is never reached, so a heavily contended slot can be refused while an assignment existed. A test in `tests/modules/scheduling/lifecycle.int-spec.ts` demonstrates it rather than hiding it. The fix is a matching pass over the whole candidate set — worth doing, not worth doing silently. |
+| **B5 — greedy assignment** | Candidate pairs are tried in order and the list is capped (`BOOKING_MAX_CANDIDATE_PAIRS`, default 8). A feasible pair beyond the cap is never reached, so a heavily contended slot can be refused while an assignment existed. A test in `tests/modules/appointment/lifecycle.int-spec.ts` demonstrates it rather than hiding it. The fix is a matching pass over the whole candidate set — worth doing, not worth doing silently. |
 | **D4 — overrun cascade** | A job that runs long does not push the rest of the day. Out of scope, and genuinely hard: it is a re-planning problem, not a booking one. |
 | **Outbox relay** | Events are written transactionally; nothing publishes them yet. The table is the seam. |
 | **F1 — bulk reassignment** | A technician calling in sick is modelled as a blackout, which makes new bookings avoid them. Moving their existing appointments is not implemented. |

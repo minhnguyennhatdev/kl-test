@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { halfOpenRange } from '@databases/postgres/range.js';
-import type { AppointmentStatus } from '@modules/scheduling/domain/appointment-status.js';
+import type { AppointmentStatus } from '@modules/appointment/domain/appointment-status.js';
 
 /**
  * A small but realistic workshop. Two general technicians and one EV specialist,

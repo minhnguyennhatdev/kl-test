@@ -2,7 +2,7 @@ import { Column, Entity, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 import {
   APPOINTMENT_STATUSES,
   type AppointmentStatus,
-} from '@modules/scheduling/domain/appointment-status.js';
+} from '@modules/appointment/domain/appointment-status.js';
 
 export type { AppointmentStatus };
 
