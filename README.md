@@ -138,6 +138,7 @@ scripts/race.ts              the committed concurrency proof
 harness/index.html           one-file demo client, served at /harness
 docs/
 ├── system-design.md         how a request flows from API to database
+├── user-stories.md          who uses it, what they need, and what proves it
 ├── ai-collaboration.md      dated log, written while building
 ├── api/openapi.json         generated; a test fails if it drifts
 └── adr/                     why, not what
