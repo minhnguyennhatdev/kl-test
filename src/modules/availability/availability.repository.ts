@@ -1,14 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import type { DataSource } from 'typeorm';
+import { Brackets, type DataSource } from 'typeorm';
 import { DOMAIN_ERROR } from '@commons/constants/exception.js';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
 import { TimeSlot } from '@commons/time/time-slot.js';
 import {
+  AppointmentEntity,
   DealershipEntity,
   OpeningExceptionEntity,
   OpeningHoursEntity,
+  ResourceBlackoutEntity,
+  ServiceBayEntity,
   ServiceTypeEntity,
+  TechnicianEntity,
+  TechnicianShiftEntity,
 } from '@databases/postgres/entities.js';
 import type {
   DealershipCalendar,
@@ -16,10 +21,6 @@ import type {
   ResourceCalendars,
   ServiceContext,
 } from '@modules/availability/availability.types.js';
-
-interface IdRow {
-  id: string;
-}
 
 interface RangeRow {
   technician_id: string | null;
@@ -34,8 +35,10 @@ interface RangeRow {
  * granularity is several hundred round trips; this fetches every shift, booking
  * and blackout that touches the window once and lets the domain subtract them.
  *
- * Raw SQL through the DataSource rather than the query builder: every predicate
- * here is a range or array operator (`&&`, `@>`) that TypeORM has no model for.
+ * Plain lookups use entity repositories; the five calendar reads use the query
+ * builder. Range and array operators (`&&`, `@>`) have no TypeORM operator, so
+ * those predicates are written as expressions inside `where`, with named
+ * parameters like every other condition.
  */
 @Injectable()
 export class AvailabilityRepository {
@@ -131,25 +134,28 @@ export class AvailabilityRepository {
    * queries whatever the window's size. The subtraction happens in memory.
    */
   async loadCalendars(query: ResourceCalendarQuery): Promise<ResourceCalendars> {
-    const [technicians, bays] = await Promise.all([
-      this.dataSource.query<IdRow[]>(
-        `SELECT id FROM technician
-         WHERE dealership_id = $1::uuid
-           AND skills @> $2::text[]
-         ORDER BY id`,
-        [query.dealershipId, query.requiredSkills],
-      ),
-      this.dataSource.query<IdRow[]>(
-        `SELECT id FROM service_bay
-         WHERE dealership_id = $1::uuid
-           AND capabilities @> $2::text[]
-         ORDER BY id`,
-        [query.dealershipId, query.requiredCapabilities],
-      ),
+    const [technicianIds, bayIds] = await Promise.all([
+      this.dataSource
+        .getRepository(TechnicianEntity)
+        .createQueryBuilder('t')
+        .select('t.id', 'id')
+        .where('t.dealershipId = :dealershipId', { dealershipId: query.dealershipId })
+        .andWhere('t.skills @> CAST(:skills AS text[])', { skills: query.requiredSkills })
+        .orderBy('t.id')
+        .getRawMany<{ id: string }>()
+        .then((rows) => rows.map((row) => row.id)),
+      this.dataSource
+        .getRepository(ServiceBayEntity)
+        .createQueryBuilder('b')
+        .select('b.id', 'id')
+        .where('b.dealershipId = :dealershipId', { dealershipId: query.dealershipId })
+        .andWhere('b.capabilities @> CAST(:capabilities AS text[])', {
+          capabilities: query.requiredCapabilities,
+        })
+        .orderBy('b.id')
+        .getRawMany<{ id: string }>()
+        .then((rows) => rows.map((row) => row.id)),
     ]);
-
-    const technicianIds = technicians.map((row) => row.id);
-    const bayIds = bays.map((row) => row.id);
 
     if (technicianIds.length === 0 || bayIds.length === 0) {
       return {
@@ -158,33 +164,46 @@ export class AvailabilityRepository {
       };
     }
 
+    const window = { window: query.windowRange };
+
     const [shifts, booked, blackouts] = await Promise.all([
-      this.dataSource.query<RangeRow[]>(
-        `SELECT technician_id, NULL::uuid AS service_bay_id,
-                lower(slot) AS starts_at, upper(slot) AS ends_at
-         FROM technician_shift
-         WHERE technician_id = ANY($1::uuid[])
-           AND slot && $2::tstzrange`,
-        [technicianIds, query.windowRange],
-      ),
-      this.dataSource.query<RangeRow[]>(
-        `SELECT technician_id, service_bay_id,
-                lower(slot) AS starts_at, upper(slot) AS ends_at
-         FROM appointment
-         WHERE dealership_id = $1::uuid
-           AND status <> 'CANCELLED'
-           AND slot && $2::tstzrange`,
-        [query.dealershipId, query.windowRange],
-      ),
-      this.dataSource.query<RangeRow[]>(
-        `SELECT technician_id, service_bay_id,
-                lower(slot) AS starts_at, upper(slot) AS ends_at
-         FROM resource_blackout
-         WHERE slot && $1::tstzrange
-           AND (technician_id = ANY($2::uuid[])
-                OR service_bay_id = ANY($3::uuid[]))`,
-        [query.windowRange, technicianIds, bayIds],
-      ),
+      this.dataSource
+        .getRepository(TechnicianShiftEntity)
+        .createQueryBuilder('s')
+        .select('s.technicianId', 'technician_id')
+        .addSelect('NULL::uuid', 'service_bay_id')
+        .addSelect('lower(s.slot)', 'starts_at')
+        .addSelect('upper(s.slot)', 'ends_at')
+        .where('s.technicianId IN (:...technicianIds)', { technicianIds })
+        .andWhere('s.slot && CAST(:window AS tstzrange)', window)
+        .getRawMany<RangeRow>(),
+      this.dataSource
+        .getRepository(AppointmentEntity)
+        .createQueryBuilder('a')
+        .select('a.technicianId', 'technician_id')
+        .addSelect('a.serviceBayId', 'service_bay_id')
+        .addSelect('lower(a.slot)', 'starts_at')
+        .addSelect('upper(a.slot)', 'ends_at')
+        .where('a.dealershipId = :dealershipId', { dealershipId: query.dealershipId })
+        .andWhere("a.status <> 'CANCELLED'")
+        .andWhere('a.slot && CAST(:window AS tstzrange)', window)
+        .getRawMany<RangeRow>(),
+      this.dataSource
+        .getRepository(ResourceBlackoutEntity)
+        .createQueryBuilder('bl')
+        .select('bl.technicianId', 'technician_id')
+        .addSelect('bl.serviceBayId', 'service_bay_id')
+        .addSelect('lower(bl.slot)', 'starts_at')
+        .addSelect('upper(bl.slot)', 'ends_at')
+        .where('bl.slot && CAST(:window AS tstzrange)', window)
+        .andWhere(
+          new Brackets((either) =>
+            either
+              .where('bl.technicianId IN (:...technicianIds)', { technicianIds })
+              .orWhere('bl.serviceBayId IN (:...bayIds)', { bayIds }),
+          ),
+        )
+        .getRawMany<RangeRow>(),
     ]);
 
     const technicianShifts = groupBy(shifts, (row) => row.technician_id);

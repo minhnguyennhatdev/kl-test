@@ -408,13 +408,13 @@ BEGIN
   SET LOCAL lock_timeout = BOOKING_LOCK_TIMEOUT_MS
 
   INSERT INTO idempotency_key (key, request_fingerprint)
-  VALUES ($1, $2) ON CONFLICT (key) DO NOTHING RETURNING key
+  VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING key     (key is its only unique)
     └─ not claimed → replay():  different fingerprint → 422 idempotency-key-reused
                                 still IN_FLIGHT       → 409 idempotent-request-in-flight
                                 COMPLETED             → stored body (→ 200)
 
-  for each candidate pair (technician, bay):
-      SAVEPOINT candidate_attempt
+  for each candidate pair (technician, bay):     a nested trx.transaction()
+      SAVEPOINT typeorm_1
       INSERT INTO appointment (…, technician_id, service_bay_id, slot)
         ok                           → RELEASE SAVEPOINT, stop
         23P01 on vehicle constraint  → ROLLBACK TO SAVEPOINT → 409 vehicle-already-booked
@@ -517,7 +517,7 @@ someone else books first. That is the 409 with alternatives in §3.2.
 | **PostgreSQL 16** with `btree_gist` and `tstzrange` | **The reason for the database choice.** Exclusion constraints make the core invariant declarative, so it holds for every writer, not just this service. MySQL has no exclusion constraints, and a document store has no cross-document invariant. |
 | **NestJS 12, TypeScript, ESM** | Matches the Node and TypeScript stack. Modules give each feature a unit of dependency injection, so the `appointment → availability` boundary is enforced by the container, not just by convention. |
 | **`NodeAdapter`** (`@nestjs/platform-node`) | The fastest of Nest's HTTP adapters. |
-| **TypeORM** (`@nestjs/typeorm`), schema in hand-written SQL | The first-party Nest integration, used for the `DataSource`, transactions and plain lookups. The schema stays in `migrations/*.sql` with `synchronize` off, because TypeORM cannot express `tstzrange` operators or `EXCLUDE` constraints. The range queries, the `ON CONFLICT (key)` claim and the savepoint loop are raw, parameterised SQL on the transaction's own `EntityManager`. |
+| **TypeORM** (`@nestjs/typeorm`), schema in hand-written SQL | The first-party Nest integration, used for the `DataSource`, transactions and plain lookups. The schema stays in `migrations/*.sql` with `synchronize` off, because TypeORM cannot express `tstzrange` operators or `EXCLUDE` constraints. Every query goes through the query builder or the entity manager. Range and array operators (`&&`, `@>`) are written as expressions inside `where`, with named parameters, and each candidate attempt is a nested `transaction()`, which TypeORM runs as a `SAVEPOINT`. The only raw statement is `SET LOCAL lock_timeout`. |
 | **Zod** through `StandardSchemaValidationPipe` | One schema gives runtime validation, the TypeScript type and the OpenAPI document. |
 | **OpenAPI generated from Zod**, not `@nestjs/swagger` | Swagger builds the document from decorators on DTO classes, which would be a second description of every payload. Generating it from the live schemas means a drift is a failing test. |
 | **Luxon** | Opening hours are local wall-clock times; instants are stored in UTC. Durations are added in absolute time, so a two-hour job across a daylight-saving change still occupies two real hours. |

@@ -1,6 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import type { DataSource, EntityManager } from 'typeorm';
+import type {
+  DataSource,
+  EntityManager,
+  EntityTarget,
+  ObjectLiteral,
+  SelectQueryBuilder,
+} from 'typeorm';
 import { DOMAIN_ERROR } from '@commons/constants/exception.js';
 import { PG_ERROR } from '@commons/constants/index.js';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
@@ -11,7 +17,11 @@ import {
   CustomerEntity,
   IdempotencyKeyEntity,
   OutboxEntity,
+  ResourceBlackoutEntity,
+  ServiceBayEntity,
   ServiceTypeEntity,
+  TechnicianEntity,
+  TechnicianShiftEntity,
   VehicleEntity,
 } from '@databases/postgres/entities.js';
 import type { CandidatePair } from '@modules/appointment/domain/assignment-strategy.js';
@@ -67,37 +77,30 @@ interface AppointmentRow {
   required_capabilities: string[];
 }
 
-/** The read model, shared by the single-appointment and list queries. */
-const APPOINTMENT_SOURCE = `
-  FROM appointment a
-  JOIN customer c      ON c.id  = a.customer_id
-  JOIN vehicle v       ON v.id  = a.vehicle_id
-  JOIN service_type st ON st.id = a.service_type_id
-  JOIN technician t    ON t.id  = a.technician_id
-  JOIN service_bay b   ON b.id  = a.service_bay_id
-`;
+/** What a technician or a bay is, as far as candidate selection cares. */
+interface ResourceKind {
+  entity: EntityTarget<ObjectLiteral>;
+  /** The appointment and blackout column that points at this resource. */
+  heldBy: 'technicianId' | 'serviceBayId';
+  /** The array column matched against the service type's requirements. */
+  offers: 'skills' | 'capabilities';
+  /** Technicians must also be on shift; bays are always there. */
+  needsShift: boolean;
+}
 
-const APPOINTMENT_VIEW = `
-  SELECT a.id,
-         a.dealership_id,
-         a.status,
-         c.id   AS customer_id,
-         c.full_name AS customer_name,
-         v.id   AS vehicle_id,
-         v.vin, v.make, v.model,
-         st.code AS service_type_code,
-         st.name AS service_type_name,
-         st.duration_minutes,
-         t.id   AS technician_id,
-         t.full_name AS technician_name,
-         b.id   AS service_bay_id,
-         b.name AS service_bay_name,
-         a.service_starts_at,
-         a.service_ends_at,
-         upper(a.slot) AS resources_held_until,
-         a.created_at
-  ${APPOINTMENT_SOURCE}
-`;
+const TECHNICIANS: ResourceKind = {
+  entity: TechnicianEntity,
+  heldBy: 'technicianId',
+  offers: 'skills',
+  needsShift: true,
+};
+
+const BAYS: ResourceKind = {
+  entity: ServiceBayEntity,
+  heldBy: 'serviceBayId',
+  offers: 'capabilities',
+  needsShift: false,
+};
 
 /**
  * TypeORM wraps the driver's error in a `QueryFailedError` and copies its fields
@@ -149,10 +152,15 @@ function assertSameRequest(stored: string, incoming: string, idempotencyKey: str
 }
 
 /**
- * Plain lookups go through entity repositories and the query builder. Anything
- * that touches a `tstzrange` — overlap, containment, `upper()` — is raw SQL with
- * bind parameters, because TypeORM has no model for range operators, and the
- * savepoint loop is raw SQL on the transaction's own connection.
+ * Every read and write goes through TypeORM: the entity manager for plain
+ * inserts and updates, the query builder for anything with a join, a subquery or
+ * a filter. Range and array operators (`&&`, `@>`, `upper()`) have no TypeORM
+ * operator, so they are written as expressions inside `where` and `select`, with
+ * named parameters like every other condition. Each candidate attempt is a
+ * nested `transaction()`, which TypeORM runs as a SAVEPOINT.
+ *
+ * The one statement left raw is `SET LOCAL lock_timeout`, which TypeORM has no
+ * API for.
  */
 @Injectable()
 export class AppointmentRepository {
@@ -255,70 +263,10 @@ export class AppointmentRepository {
    * One query per resource type. Each row says how busy the resource already is
    * that day — the levelling signal the assignment strategy sorts on — and whether
    * it is free for this particular slot.
-   *
-   * Parameters: $1 the appointment being moved (or null), $2 the day, $3 the
-   * blocking range, $4 the dealership, $5 the required skills or capabilities.
    */
   async findCandidates(input: FindCandidatesInput): Promise<CandidatePools> {
-    // An appointment being rescheduled must not block its own move.
-    const excluded = input.excludeAppointmentId ?? null;
-
-    const technicians = await this.dataSource.query<CandidateRow[]>(
-      `
-      SELECT t.id,
-             (SELECT count(*)::int FROM appointment la
-                WHERE la.technician_id = t.id
-                  AND la.status <> 'CANCELLED'
-                  AND la.id IS DISTINCT FROM $1::uuid
-                  AND la.slot && $2::tstzrange) AS load_count,
-             (EXISTS (SELECT 1 FROM technician_shift s
-                        WHERE s.technician_id = t.id
-                          AND s.slot @> $3::tstzrange)
-              AND NOT EXISTS (SELECT 1 FROM resource_blackout bl
-                                WHERE bl.technician_id = t.id
-                                  AND bl.slot && $3::tstzrange)
-              AND NOT EXISTS (SELECT 1 FROM appointment a
-                                WHERE a.technician_id = t.id
-                                  AND a.status <> 'CANCELLED'
-                                  AND a.id IS DISTINCT FROM $1::uuid
-                                  AND a.slot && $3::tstzrange)
-             ) AS available
-      FROM technician t
-      WHERE t.dealership_id = $4
-        AND t.skills @> $5::text[]
-      `,
-      [excluded, input.dayRange, input.blockingRange, input.dealershipId, input.requiredSkills],
-    );
-
-    const bays = await this.dataSource.query<CandidateRow[]>(
-      `
-      SELECT b.id,
-             (SELECT count(*)::int FROM appointment la
-                WHERE la.service_bay_id = b.id
-                  AND la.status <> 'CANCELLED'
-                  AND la.id IS DISTINCT FROM $1::uuid
-                  AND la.slot && $2::tstzrange) AS load_count,
-             (NOT EXISTS (SELECT 1 FROM resource_blackout bl
-                            WHERE bl.service_bay_id = b.id
-                              AND bl.slot && $3::tstzrange)
-              AND NOT EXISTS (SELECT 1 FROM appointment a
-                                WHERE a.service_bay_id = b.id
-                                  AND a.status <> 'CANCELLED'
-                                  AND a.id IS DISTINCT FROM $1::uuid
-                                  AND a.slot && $3::tstzrange)
-             ) AS available
-      FROM service_bay b
-      WHERE b.dealership_id = $4
-        AND b.capabilities @> $5::text[]
-      `,
-      [
-        excluded,
-        input.dayRange,
-        input.blockingRange,
-        input.dealershipId,
-        input.requiredCapabilities,
-      ],
-    );
+    const technicians = await this.candidatesOf(TECHNICIANS, input.requiredSkills, input);
+    const bays = await this.candidatesOf(BAYS, input.requiredCapabilities, input);
 
     return {
       technicians: {
@@ -334,6 +282,68 @@ export class AppointmentRepository {
           .map((row) => ({ id: row.id, loadCount: row.load_count })),
       },
     };
+  }
+
+  /**
+   * Every resource of one kind that meets the requirements, with two answers
+   * each: how many live appointments it has that day, and whether it is free for
+   * the blocking range (on shift if it needs one, no blackout, no appointment).
+   */
+  private async candidatesOf(
+    kind: ResourceKind,
+    required: readonly string[],
+    input: FindCandidatesInput,
+  ): Promise<CandidateRow[]> {
+    const query = this.dataSource.createQueryBuilder(kind.entity, 'r');
+
+    // `excluded` is the appointment being rescheduled, so it can't block its own move.
+    const liveAppointments = (alias: string, range: 'day' | 'blocking') =>
+      query
+        .subQuery()
+        .from(AppointmentEntity, alias)
+        .where(`${alias}.${kind.heldBy} = r.id`)
+        .andWhere(`${alias}.status <> 'CANCELLED'`)
+        .andWhere(`${alias}.id IS DISTINCT FROM CAST(:excluded AS uuid)`)
+        .andWhere(`${alias}.slot && CAST(:${range} AS tstzrange)`);
+
+    const loadCount = liveAppointments('la', 'day').select('count(*)::int').getQuery();
+
+    const free = [
+      `NOT EXISTS ${query
+        .subQuery()
+        .select('1')
+        .from(ResourceBlackoutEntity, 'bl')
+        .where(`bl.${kind.heldBy} = r.id`)
+        .andWhere('bl.slot && CAST(:blocking AS tstzrange)')
+        .getQuery()}`,
+      `NOT EXISTS ${liveAppointments('a', 'blocking').select('1').getQuery()}`,
+    ];
+    if (kind.needsShift) {
+      free.unshift(
+        `EXISTS ${query
+          .subQuery()
+          .select('1')
+          .from(TechnicianShiftEntity, 's')
+          .where('s.technicianId = r.id')
+          .andWhere('s.slot @> CAST(:blocking AS tstzrange)')
+          .getQuery()}`,
+      );
+    }
+
+    return query
+      .select('r.id', 'id')
+      .addSelect(loadCount, 'load_count')
+      .addSelect(`(${free.join(' AND ')})`, 'available')
+      .where('r.dealershipId = :dealershipId')
+      .andWhere(`r.${kind.offers} @> CAST(:required AS text[])`)
+      .setParameters({
+        excluded: input.excludeAppointmentId ?? null,
+        day: input.dayRange,
+        blocking: input.blockingRange,
+        dealershipId: input.dealershipId,
+        required,
+      })
+      .getRawMany<CandidateRow>();
   }
 
   /**
@@ -381,18 +391,20 @@ export class AppointmentRepository {
       this.dataSource.transaction(async (trx) => {
         await this.boundLockWait(trx);
 
-        // Raw SQL on purpose: the claim names its conflict target. The query
-        // builder's `orIgnore()` emits a bare ON CONFLICT DO NOTHING, which would
-        // also swallow any other unique violation.
-        const claimed = await trx.query<{ key: string }[]>(
-          `INSERT INTO idempotency_key (key, request_fingerprint)
-           VALUES ($1, $2)
-           ON CONFLICT (key) DO NOTHING
-           RETURNING key`,
-          [input.idempotencyKey, input.requestFingerprint],
-        );
+        // `orIgnore()` is a bare ON CONFLICT DO NOTHING. That only ever means
+        // "this key is taken", because `key` is the table's one unique
+        // constraint; a second unique index there would need a named target.
+        const claimed = await trx
+          .createQueryBuilder()
+          .insert()
+          .into(IdempotencyKeyEntity)
+          .values({ key: input.idempotencyKey, requestFingerprint: input.requestFingerprint })
+          .orIgnore()
+          .returning('key')
+          .updateEntity(false)
+          .execute();
 
-        if (claimed.length === 0) {
+        if ((claimed.raw as unknown[]).length === 0) {
           return this.replay(trx, input);
         }
 
@@ -592,43 +604,31 @@ export class AppointmentRepository {
     dealershipId: string,
     filter: ListAppointmentsDto,
   ): Promise<{ appointments: AppointmentView[]; total: number }> {
-    const from = filter.from ?? null;
-    const to = filter.to ?? null;
-    const status = filter.status ?? null;
-    const technicianId = filter.technicianId ?? null;
-    const vin = filter.vin ?? null;
+    // Built once and cloned for both statements: a count that could drift from
+    // the rows it describes is worse than no count at all.
+    const matching = this.joinedAppointments(this.dataSource.manager).where(
+      'a.dealershipId = :dealershipId',
+      { dealershipId },
+    );
+    if (filter.from) matching.andWhere('a.serviceStartsAt >= :from', { from: filter.from });
+    if (filter.to) matching.andWhere('a.serviceStartsAt < :to', { to: filter.to });
+    if (filter.status) matching.andWhere('a.status = :status', { status: filter.status });
+    if (filter.technicianId) {
+      matching.andWhere('a.technicianId = :technicianId', { technicianId: filter.technicianId });
+    }
+    if (filter.vin) matching.andWhere('v.vin = :vin', { vin: filter.vin });
 
-    // Built once and used by both statements: a count that could drift from the
-    // rows it describes is worse than no count at all.
-    const matching = `
-      WHERE a.dealership_id = $1::uuid
-        AND ($2::timestamptz IS NULL OR a.service_starts_at >= $2::timestamptz)
-        AND ($3::timestamptz IS NULL OR a.service_starts_at < $3::timestamptz)
-        AND ($4::text IS NULL OR a.status::text = $4::text)
-        AND ($5::uuid IS NULL OR a.technician_id = $5::uuid)
-        AND ($6::text IS NULL OR v.vin = $6::text)`;
-    const params = [dealershipId, from, to, status, technicianId, vin];
-
-    const [rows, counted] = await Promise.all([
-      this.dataSource.query<AppointmentViewSource[]>(
-        `${APPOINTMENT_VIEW}
-        ${matching}
-        ORDER BY a.service_starts_at, a.id
-        LIMIT $7 OFFSET $8`,
-        [...params, filter.limit, filter.offset],
-      ),
-      this.dataSource.query<{ total: number }[]>(
-        `SELECT count(*)::int AS total
-        ${APPOINTMENT_SOURCE}
-        ${matching}`,
-        params,
-      ),
+    const [rows, total] = await Promise.all([
+      selectingView(matching.clone())
+        .orderBy('a.serviceStartsAt')
+        .addOrderBy('a.id')
+        .offset(filter.offset)
+        .limit(filter.limit)
+        .getRawMany<AppointmentViewSource>(),
+      matching.clone().getCount(),
     ]);
 
-    return {
-      appointments: rows.map(toAppointmentView),
-      total: counted[0]?.total ?? 0,
-    };
+    return { appointments: rows.map(toAppointmentView), total };
   }
 
   private async replay(
@@ -665,8 +665,8 @@ export class AppointmentRepository {
     trx: EntityManager,
     input: CreateAppointmentInput,
   ): Promise<string | undefined> {
-    return this.attemptPairs(trx, input.pairs, input.vehicleId, async (pair) => {
-      const inserted = await trx.insert(AppointmentEntity, {
+    return this.attemptPairs(trx, input.pairs, input.vehicleId, async (attempt, pair) => {
+      const inserted = await attempt.insert(AppointmentEntity, {
         dealershipId: input.dealershipId,
         customerId: input.customerId,
         vehicleId: input.vehicleId,
@@ -688,8 +688,8 @@ export class AppointmentRepository {
     trx: EntityManager,
     input: RescheduleAppointmentInput,
   ): Promise<string | undefined> {
-    return this.attemptPairs(trx, input.pairs, input.vehicleId, async (pair) => {
-      const updated = await trx.update(
+    return this.attemptPairs(trx, input.pairs, input.vehicleId, async (attempt, pair) => {
+      const updated = await attempt.update(
         AppointmentEntity,
         { id: input.appointmentId, dealershipId: input.dealershipId },
         {
@@ -708,30 +708,32 @@ export class AppointmentRepository {
     });
   }
 
-  /** Tries each candidate pair in its own savepoint, returning the first that lands. */
+  /**
+   * Tries each candidate pair in a nested transaction, which TypeORM runs as a
+   * SAVEPOINT, and returns the first that lands. Candidates were filtered against
+   * committed appointments, so a conflict here means someone else booked the same
+   * pair in the meantime. In Postgres a constraint violation aborts the whole
+   * transaction; rolling back to the savepoint is what lets the next pair be
+   * tried instead of failing with 25P02.
+   */
   private async attemptPairs(
     trx: EntityManager,
     pairs: readonly CandidatePair[],
     vehicleId: string,
-    write: (pair: CandidatePair) => Promise<string>,
+    write: (attempt: EntityManager, pair: CandidatePair) => Promise<string>,
   ): Promise<string | undefined> {
     for (const pair of pairs) {
-      await trx.query('SAVEPOINT candidate_attempt');
       try {
-        const id = await write(pair);
-        await trx.query('RELEASE SAVEPOINT candidate_attempt');
-        return id;
+        return await trx.transaction((attempt) => write(attempt, pair));
       } catch (error) {
         const pgError = pgErrorOf(error);
 
-        // Anything else — a deadlock above all — has already killed the whole
-        // transaction, so there is no savepoint left to roll back to and
-        // attempting one would replace the real error with a confusing 25P02.
+        // Anything else — a deadlock above all — is not about this pair. It is
+        // rethrown so the whole transaction rolls back and, for a deadlock, is
+        // retried from the start.
         if (!pgError.code || !PAIR_FAILURES.has(pgError.code)) {
           throw error;
         }
-
-        await trx.query('ROLLBACK TO SAVEPOINT candidate_attempt');
 
         // E3. The vehicle clashes whichever technician and bay are tried, so
         // there is nothing to retry — answer immediately.
@@ -777,14 +779,49 @@ export class AppointmentRepository {
     dealershipId: string,
     appointmentId: string,
   ): Promise<AppointmentView | undefined> {
-    const rows = await executor.query<AppointmentViewSource[]>(
-      `${APPOINTMENT_VIEW}
-      WHERE a.id = $1::uuid
-        AND a.dealership_id = $2::uuid`,
-      [appointmentId, dealershipId],
-    );
+    const row = await selectingView(this.joinedAppointments(executor))
+      .where('a.id = :appointmentId', { appointmentId })
+      .andWhere('a.dealershipId = :dealershipId', { dealershipId })
+      .getRawOne<AppointmentViewSource>();
 
-    const row = rows[0];
     return row ? toAppointmentView(row) : undefined;
   }
+
+  /** The read model's joins, shared by the single-appointment and list queries. */
+  private joinedAppointments(executor: EntityManager): SelectQueryBuilder<AppointmentEntity> {
+    return executor
+      .createQueryBuilder(AppointmentEntity, 'a')
+      .innerJoin(CustomerEntity, 'c', 'c.id = a.customerId')
+      .innerJoin(VehicleEntity, 'v', 'v.id = a.vehicleId')
+      .innerJoin(ServiceTypeEntity, 'st', 'st.id = a.serviceTypeId')
+      .innerJoin(TechnicianEntity, 't', 't.id = a.technicianId')
+      .innerJoin(ServiceBayEntity, 'b', 'b.id = a.serviceBayId');
+  }
+}
+
+/** The columns of `AppointmentViewSource`, selected over `joinedAppointments`. */
+function selectingView(
+  query: SelectQueryBuilder<AppointmentEntity>,
+): SelectQueryBuilder<AppointmentEntity> {
+  return query
+    .select('a.id', 'id')
+    .addSelect('a.dealershipId', 'dealership_id')
+    .addSelect('a.status', 'status')
+    .addSelect('c.id', 'customer_id')
+    .addSelect('c.fullName', 'customer_name')
+    .addSelect('v.id', 'vehicle_id')
+    .addSelect('v.vin', 'vin')
+    .addSelect('v.make', 'make')
+    .addSelect('v.model', 'model')
+    .addSelect('st.code', 'service_type_code')
+    .addSelect('st.name', 'service_type_name')
+    .addSelect('st.durationMinutes', 'duration_minutes')
+    .addSelect('t.id', 'technician_id')
+    .addSelect('t.fullName', 'technician_name')
+    .addSelect('b.id', 'service_bay_id')
+    .addSelect('b.name', 'service_bay_name')
+    .addSelect('a.serviceStartsAt', 'service_starts_at')
+    .addSelect('a.serviceEndsAt', 'service_ends_at')
+    .addSelect('upper(a.slot)', 'resources_held_until')
+    .addSelect('a.createdAt', 'created_at');
 }
