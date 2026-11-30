@@ -130,7 +130,7 @@ tests/                       mirrors src/ path for path
 scripts/race.ts              the committed concurrency proof
 harness/index.html           one-file demo client, served at /harness
 docs/
-├── system-design.md         the narrative
+├── system-design.md         how a request flows from API to database
 ├── ai-collaboration.md      dated log, written while building
 ├── api/openapi.json         generated; a test fails if it drifts
 └── adr/                     why, not what
@@ -339,7 +339,7 @@ numbers someone on call would page on:
 meaningful because the application never migrates itself: a replica ahead of the
 schema refuses traffic instead of failing bookings.
 
-Full narrative: [`docs/system-design.md`](docs/system-design.md).
+Request flow end to end: [`docs/system-design.md`](docs/system-design.md).
 
 ## Known limitations
 
@@ -373,7 +373,7 @@ Named here rather than left to be discovered.
 
 The brief is deliberately ambiguous and asks for assumptions to be documented.
 All 18 are listed with the cost of reversing each one in
-[`docs/system-design.md` §2](docs/system-design.md#2-what-the-brief-leaves-open).
+[`docs/build-plan.md` §1](docs/build-plan.md#1-assumption-register).
 The ones that shape the schema:
 
 - a service occupies **one technician and one bay for its whole duration**;
