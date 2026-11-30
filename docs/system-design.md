@@ -7,7 +7,7 @@ layer. It covers everything the brief asks of a System Design Document:
 | Brief asks for | Section |
 |---|---|
 | An architecture diagram | [§1](#1-architecture) |
-| A brief description of each component's role | [§2](#2-components-module-by-module) |
+| A brief description of each component's role | [§2](#2-core-business-modules) |
 | An explanation of the data flow | [§3](#3-data-flow) |
 | Chosen technologies, with justifications | [§4](#4-technologies) |
 | The observability strategy | [§5](#5-observability) |
@@ -20,7 +20,7 @@ The brief's three core requirements map to the code like this:
 | Requirement | Where it is met |
 |---|---|
 | **R1** Resource-constrained booking: vehicle, service type, dealership, desired time | `POST /appointments` takes exactly those four ([§3.2](#32-booking-post-appointments)). The technician and bay are assigned by the system. |
-| **R2** Real-time availability check: a bay **and** a qualified technician for the **entire** duration | `planSlot` and `findCandidates` choose candidates; three exclusion constraints make the check atomic with the write ([§3.3](#33-the-write-transaction), [§2.3](#23-database-layer-databasespostgres-migrations)). |
+| **R2** Real-time availability check: a bay **and** a qualified technician for the **entire** duration | `planSlot` and `findCandidates` choose candidates; three exclusion constraints make the check atomic with the write ([§3.3](#33-the-write-transaction), [§2.3](#23-the-invariant-underneath-both)). |
 | **R3** Confirmed appointment record: customer, vehicle, technician, bay | The `appointment` row, written in the same transaction as its audit event and outbox message, and returned as `AppointmentView`. |
 
 Related documents:
@@ -122,87 +122,15 @@ tokens ([ADR 0001](adr/0001-layering.md)).
 
 ---
 
-## 2. Components, module by module
+## 2. Core business modules
 
-### 2.1 Bootstrap and configuration (`main.ts`, `configs/`)
+This section covers the two modules that hold the business logic:
+`availability` answers "when could this job happen?", and `appointment` books,
+moves and cancels. The rest of the code is plumbing (bootstrap, logging,
+metrics, the reference catalogue, health checks, CLIs) and is described in the
+[README](../README.md).
 
-| File | Role |
-|---|---|
-| `main.ts` | Creates the app on `NodeAdapter`, installs `SystemLogger` as the Nest logger, calls `appConfig(app)`, and listens on `PORT`. Nothing else happens here. |
-| `configs/app.config.ts` | Everything global: the correlation middleware, the `/api/v1` prefix (with health, metrics, OpenAPI and harness left outside it), the Zod validation pipe, the problem+json filter, and shutdown hooks, so a rolling deploy drains in-flight bookings. |
-| `configs/configuration.ts` | Reads the environment once, validates it with Zod, and exports a frozen `config`. A bad variable crashes startup with a precise message instead of failing mid-booking. All tuning settings are listed in [§3.6](#36-settings-that-change-the-flow). |
-| `configs/route.config.ts` | `ROUTER`, every path in one place. Controllers never carry a path string. |
-| `configs/root.config.ts` | `RootModules`, the global infrastructure modules `AppModule` imports. |
-| `app.module.ts` | Reads as a manifest: `RootModules` plus `FeatureModules`. |
-
-### 2.2 Cross-cutting code (`commons/`)
-
-| Component | Role |
-|---|---|
-| `constants/exception.ts` | The error catalogue. Each `DOMAIN_ERROR` code is the problem+json `type` a client branches on, and `DOMAIN_ERROR_STATUS` maps it to HTTP. Domain errors are 4xx only. The split that matters: **422 means never, 409 means not then.** |
-| `dtos/pagination.dto.ts` | `limit` and `offset` (defaults 50 and 0, at most 200) and the `page` object, `{ limit, offset, total }`, shared by both lists. `total` counts the filter, not the table. |
-| `constants/index.ts` | Time constants, ISO weekdays, and the SQLSTATEs the repositories react to: `23P01`, `55P03`, `40P01`, `57014`. |
-| `exceptions/domain.exception.ts` | `DomainError(code, message, detail)`, the only error the domain and services throw on purpose. |
-| `filters/domain-exception.filter.ts` | Turns any failure into RFC 9457 problem+json with `type`, `status`, `detail`, extra fields such as `alternatives`, and the `correlationId`. Anything unexpected becomes a 500 and is logged with its stack. |
-| `interceptors/http-metrics.interceptor.ts` | Times every request into `http_request_duration_seconds{method,route,status}`, labelled by route *pattern*, never by id. Registered as `APP_INTERCEPTOR` by `MetricsModule`. |
-| `modules/correlation/` | Middleware plus an `AsyncLocalStorage` context holding `correlationId` and `dealershipId` for the life of a request. |
-| `modules/logger/` | `SystemLogger`: Pino JSON to stdout. Every line gets the correlation context through a `mixin`, and customer personal data and credential headers are redacted at the root. Pretty-printed in development. |
-| `modules/metrics/` | `MetricsService` (the Prometheus registry and the business metrics) and `MetricsController` (`GET /metrics`). See [§5](#5-observability). |
-| `modules/clock/` | `ClockService.now()`, the only way code reads the time. Tests swap in `FixedClock`. |
-| `modules/openapi/` | `GET /openapi.json`, generated from the same Zod schemas that validate requests, and `GET /harness`, a one-file demo client served same-origin. |
-| `time/` (pure) | `TimeSlot`: half-open `[start, end)` interval algebra (overlap, adjacency, containment, extending by a buffer). `zone`: the only place wall-clock time meets absolute time, through the dealership's IANA zone with Luxon. |
-
-### 2.3 Database layer (`databases/postgres/`, `migrations/`)
-
-| Component | Role |
-|---|---|
-| `data-source.ts` | One definition of the connection, shared by Nest, the CLIs and the integration tests. Sets pool size, `application_name` and `statement_timeout`. `synchronize` is **off for good**: TypeORM-generated DDL would drop the exclusion constraints. |
-| `entities.ts` | TypeORM entities for plain lookups and writes. Range and array predicates (`&&`, `@>`) are written as raw, parameterised SQL, because TypeORM has no model for them. |
-| `migrator.ts` | Applies `migrations/*.sql` in order and records them. `pendingMigrations()` feeds `/readyz`. |
-| `range.ts` | `halfOpenRange(start, end)`, which builds the `[start,end)` literal. It throws if the range is empty. |
-| `postgres.module.ts` | `TypeOrmModule.forRoot`: registers the global `DataSource` and destroys it on shutdown. |
-
-| Migration | What it creates |
-|---|---|
-| `0001` | `btree_gist`, so a uuid and a range can share one exclusion constraint; the status enum |
-| `0002` | `dealership`, `opening_hours`, `opening_exception`, `service_type`, `service_bay`, `technician`, `technician_shift` (non-overlapping), `resource_blackout` |
-| `0003` | `customer`, `vehicle` (VIN globally unique) |
-| `0004` | `appointment` with its three exclusion constraints, and `appointment_event` |
-| `0005` | `idempotency_key`, `outbox` |
-| `0006` | `appointment.updated_at` |
-
-The core of `0004`:
-
-```sql
-slot tstzrange NOT NULL,                                 -- service range + turnaround buffer
-CHECK (lower_inc(slot) AND NOT upper_inc(slot)),          -- half-open, enforced
-EXCLUDE USING gist (technician_id  WITH =, slot WITH &&) WHERE (status <> 'CANCELLED'),
-EXCLUDE USING gist (service_bay_id WITH =, slot WITH &&) WHERE (status <> 'CANCELLED'),
-EXCLUDE USING gist (vehicle_id     WITH =, slot WITH &&) WHERE (status <> 'CANCELLED')
-```
-
-The constraints have these consequences:
-
-- **The turnaround buffer** is part of `slot`, so the same constraint enforces it.
-- **Cancelling frees the slot** because of the `WHERE` predicate. There is no
-  separate code path for it.
-- **`NO_SHOW` deliberately keeps its slot.**
-- **Skills and capabilities** are `text[]` with GIN indexes, and qualification is
-  set containment (`@>`).
-
-### 2.4 `modules/reference`: the catalogue a booking is assembled from
-
-| Part | Role |
-|---|---|
-| `ReferenceController` | `GET /api/v1/reference`, with optional `search` and `limit`. |
-| `ReferenceService.load` | With no `x-dealership-id` header, returns the dealerships the caller could claim. This is how a client gets started. With one, returns that dealership, its service types and its vehicles. An unknown dealership is a `404`. |
-| `ReferenceRepository` | Four TypeORM reads. `search` narrows vehicles only, because vehicles are the one list too long for a dropdown. |
-
-The scope comes from the header alone, with no path parameter, so this route
-cannot read another dealership. Nothing here is a booking decision, so nothing
-here can go stale.
-
-### 2.5 `modules/availability`: the advisory read side
+### 2.1 `modules/availability`: the advisory read side
 
 Exports only `AvailabilityService`.
 
@@ -219,7 +147,7 @@ Exports only `AvailabilityService`.
 | `dtos/availability.dto.ts` | Zod query and response schemas, plus `toSlotView`. |
 | `availability.types.ts` | `ServiceContext`, `DealershipCalendar`, query and calendar shapes. |
 
-### 2.6 `modules/appointment`: the authoritative write side
+### 2.2 `modules/appointment`: the authoritative write side
 
 Imports `AvailabilityModule`.
 
@@ -242,21 +170,27 @@ Imports `AvailabilityModule`.
 | `domain/qualification.ts` | Set containment of skills and capabilities, reporting what is missing. |
 | `dtos/` | Zod schemas for book, reschedule, cancel and list, plus `AppointmentView`. The OpenAPI document is generated from these. |
 
-### 2.7 `modules/health`
+### 2.3 The invariant underneath both
 
-| Route | Checks | Why |
-|---|---|---|
-| `GET /healthz` | Nothing | Liveness. Restarting the container cannot fix PostgreSQL. |
-| `GET /readyz` | `SELECT version()` and **no pending migrations** | A replica whose schema is behind must not take bookings. The app never migrates itself, so this answer is meaningful. |
+Neither module decides on its own that a slot is free. The final word belongs
+to `migrations/0004_appointments.sql`:
 
-### 2.8 Command-line tools and scripts
+```sql
+slot tstzrange NOT NULL,                                 -- service range + turnaround buffer
+CHECK (lower_inc(slot) AND NOT upper_inc(slot)),          -- half-open, enforced
+EXCLUDE USING gist (technician_id  WITH =, slot WITH &&) WHERE (status <> 'CANCELLED'),
+EXCLUDE USING gist (service_bay_id WITH =, slot WITH &&) WHERE (status <> 'CANCELLED'),
+EXCLUDE USING gist (vehicle_id     WITH =, slot WITH &&) WHERE (status <> 'CANCELLED')
+```
 
-| Tool | Role |
-|---|---|
-| `cli/migrate` | Applies pending migrations. Run once, before the API starts (the `migrate` service in compose). |
-| `cli/seed` | One dealership with fixed ids, 4 bays (one with an EV charger, one with an alignment rig), 5 technicians with mixed skills, customers and vehicles. Shifts are materialised for the next 60 days, from local wall-clock times. |
-| `cli/openapi` | Regenerates `docs/api/openapi.json`. A unit test fails if the committed file has drifted. |
-| `scripts/race.ts` | Fires *N* simultaneous bookings at one slot over HTTP and checks: winners equal the advertised capacity, nothing is double-booked, and every loser was told why. |
+The constraints have these consequences:
+
+- **The turnaround buffer** is part of `slot`, so the same constraint enforces it.
+- **Cancelling frees the slot** because of the `WHERE` predicate. There is no
+  separate code path for it.
+- **`NO_SHOW` deliberately keeps its slot.**
+- **Skills and capabilities** are `text[]` with GIN indexes, and qualification is
+  set containment (`@>`).
 
 ---
 
