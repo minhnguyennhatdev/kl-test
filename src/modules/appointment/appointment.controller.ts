@@ -35,7 +35,7 @@ import {
   type RescheduleAppointmentDto,
   rescheduleAppointmentSchema,
 } from '@modules/appointment/dtos/reschedule-appointment.dto.js';
-import { BookingService } from '@modules/appointment/booking.service.js';
+import { AppointmentService } from '@modules/appointment/appointment.service.js';
 import type { RescheduleResult } from '@modules/appointment/appointment.types.js';
 
 interface MutableResponse {
@@ -44,7 +44,7 @@ interface MutableResponse {
 
 @Controller(ROUTER.APPOINTMENTS.default)
 export class AppointmentController {
-  constructor(private readonly booking: BookingService) {}
+  constructor(private readonly appointments: AppointmentService) {}
 
   @Post()
   async book(
@@ -61,7 +61,7 @@ export class AppointmentController {
       );
     }
 
-    const result = await this.booking.book({
+    const result = await this.appointments.book({
       principalDealershipId: principalDealershipId?.trim() || undefined,
       idempotencyKey: key,
       dealershipId: dto.dealershipId,
@@ -82,7 +82,7 @@ export class AppointmentController {
     @Query({ schema: listAppointmentsSchema }) filter: ListAppointmentsDto,
     @Headers('x-dealership-id') principalDealershipId: string | undefined,
   ): Promise<AppointmentList> {
-    return this.booking.list(this.requireDealership(principalDealershipId), filter);
+    return this.appointments.list(this.requireDealership(principalDealershipId), filter);
   }
 
   @Get(ROUTER.ID)
@@ -90,7 +90,7 @@ export class AppointmentController {
     @Param('id', { schema: appointmentIdSchema }) id: string,
     @Headers('x-dealership-id') principalDealershipId: string | undefined,
   ): Promise<AppointmentView> {
-    return this.booking.findById(this.requireDealership(principalDealershipId), id);
+    return this.appointments.findById(this.requireDealership(principalDealershipId), id);
   }
 
   @Patch(ROUTER.ID)
@@ -100,7 +100,7 @@ export class AppointmentController {
     dto: RescheduleAppointmentDto,
     @Headers('x-dealership-id') principalDealershipId: string | undefined,
   ): Promise<RescheduleResult> {
-    return this.booking.reschedule({
+    return this.appointments.reschedule({
       principalDealershipId: principalDealershipId?.trim() || undefined,
       appointmentId: id,
       desiredStart: new Date(dto.desiredStart),
@@ -123,7 +123,7 @@ export class AppointmentController {
     @Body({ schema: cancelAppointmentSchema }) dto: CancelAppointmentDto,
     @Headers('x-dealership-id') principalDealershipId: string | undefined,
   ): Promise<AppointmentView> {
-    return this.booking.cancel({
+    return this.appointments.cancel({
       principalDealershipId: principalDealershipId?.trim() || undefined,
       appointmentId: id,
       reason: dto?.reason,

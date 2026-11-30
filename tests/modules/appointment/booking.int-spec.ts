@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { halfOpenRange } from '@databases/postgres/range.js';
 import type { AppointmentRepository } from '@modules/appointment/appointment.repository.js';
-import type { BookingService } from '@modules/appointment/booking.service.js';
+import type { AppointmentService } from '@modules/appointment/appointment.service.js';
 import type { BookAppointmentCommand } from '@modules/appointment/appointment.types.js';
 import {
   NOW,
@@ -26,12 +26,12 @@ describe('booking a service appointment', () => {
   let db: TestDatabase;
   let fx: SchedulingFixtures;
   let repository: AppointmentRepository;
-  let service: BookingService;
+  let service: AppointmentService;
 
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    ({ repository, booking: service } = schedulingServices(db.dataSource, NOW));
+    ({ repository, appointments: service } = schedulingServices(db.dataSource, NOW));
   });
 
   afterAll(async () => {

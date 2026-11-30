@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { halfOpenRange } from '@databases/postgres/range.js';
 import { candidatePairs } from '@modules/appointment/domain/assignment-strategy.js';
 import type { AppointmentRepository } from '@modules/appointment/appointment.repository.js';
-import type { BookingService } from '@modules/appointment/booking.service.js';
+import type { AppointmentService } from '@modules/appointment/appointment.service.js';
 import type { BookAppointmentCommand } from '@modules/appointment/appointment.types.js';
 import { type TestDatabase, startTestDatabase, truncateBookings } from '@tests/support/postgres.js';
 import {
@@ -24,13 +24,13 @@ import { schedulingServices } from '@tests/support/scheduling-services.js';
 describe('the appointment lifecycle', () => {
   let db: TestDatabase;
   let fx: SchedulingFixtures;
-  let service: BookingService;
+  let service: AppointmentService;
   let repository: AppointmentRepository;
 
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    ({ booking: service, repository } = schedulingServices(db.dataSource, NOW));
+    ({ appointments: service, repository } = schedulingServices(db.dataSource, NOW));
   });
 
   afterAll(async () => {

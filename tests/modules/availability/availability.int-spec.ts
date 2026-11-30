@@ -5,7 +5,7 @@ import { FixedClock } from '@tests/support/fixed-clock.js';
 import { noopMetrics } from '@tests/support/noop-metrics.js';
 import { AvailabilityRepository } from '@modules/availability/availability.repository.js';
 import { AvailabilityService } from '@modules/availability/availability.service.js';
-import type { BookingService } from '@modules/appointment/booking.service.js';
+import type { AppointmentService } from '@modules/appointment/appointment.service.js';
 import { type TestDatabase, startTestDatabase, truncateBookings } from '@tests/support/postgres.js';
 import {
   NOW,
@@ -27,7 +27,7 @@ describe('browsing availability', () => {
   let db: TestDatabase;
   let fx: SchedulingFixtures;
   let availability: AvailabilityService;
-  let booking: BookingService;
+  let booking: AppointmentService;
 
   const day = (from = '00:00', to?: string) => ({
     from: at(from),
@@ -37,7 +37,7 @@ describe('browsing availability', () => {
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    ({ availability, booking } = schedulingServices(db.dataSource, NOW));
+    ({ availability, appointments: booking } = schedulingServices(db.dataSource, NOW));
   });
 
   afterAll(async () => {

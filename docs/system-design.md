@@ -69,7 +69,7 @@ and `appointment` ([§1.2](#12-module-dependencies)).*
  │  reference          availability ◄──────── imports ──────── appointment    │
  │  ─────────          ────────────                            ───────────    │
  │  controller         controller                              controller     │
- │  service            AvailabilityService  ◄────────────────  BookingService │
+ │  service            AvailabilityService  ◄────────────  AppointmentService │
  │  repository         AvailabilityRepository                  AppointmentRepository
  │                     domain/ (pure)                          domain/ (pure) │
  │                       availability, opening-hours             booking-policy,
@@ -154,10 +154,10 @@ Imports `AvailabilityModule`.
 | Part | Role |
 |---|---|
 | `AppointmentController` | `POST /appointments` (requires `Idempotency-Key`), `GET /appointments`, `GET /appointments/:id`, `PATCH /appointments/:id` (reschedule), `POST /appointments/:id/cancellation`. It reads headers, turns the DTO into a command and picks `201` or `200`. It decides nothing. |
-| `BookingService.book` | Scope check, then the service context and the vehicle owner loaded in parallel, then a bounded loop: `planSlot` followed by `createAppointment`. Re-plans when every candidate pair was lost, and answers `409 slot-unavailable` after `BOOKING_PLAN_ATTEMPTS`. Details in [§3.2](#32-booking-post-appointments). |
-| `BookingService.planSlot` | Shared by booking and rescheduling. Runs the domain policy checks, builds the service and blocking ranges, calls `findCandidates`, separates "never" from "not then", ranks the candidates and caps the pairs. |
-| `BookingService.recordingRefusals` | Wraps every refusal. Counts `booking_conflicts_total{reason}`, and for not-then refusals attaches `alternatives` from `AvailabilityService.nearest`. If that lookup fails, the original error is kept. |
-| `BookingService.reschedule` / `cancel` / `findById` / `list` | The lifecycle operations ([§3.4](#34-reschedule-and-cancel)). |
+| `AppointmentService.book` | Scope check, then the service context and the vehicle owner loaded in parallel, then a bounded loop: `planSlot` followed by `createAppointment`. Re-plans when every candidate pair was lost, and answers `409 slot-unavailable` after `BOOKING_PLAN_ATTEMPTS`. Details in [§3.2](#32-booking-post-appointments). |
+| `AppointmentService.planSlot` | Shared by booking and rescheduling. Runs the domain policy checks, builds the service and blocking ranges, calls `findCandidates`, separates "never" from "not then", ranks the candidates and caps the pairs. |
+| `AppointmentService.recordingRefusals` | Wraps every refusal. Counts `booking_conflicts_total{reason}`, and for not-then refusals attaches `alternatives` from `AvailabilityService.nearest`. If that lookup fails, the original error is kept. |
+| `AppointmentService.reschedule` / `cancel` / `findById` / `list` | The lifecycle operations ([§3.4](#34-reschedule-and-cancel)). |
 | `AppointmentRepository.loadVehicleOwner` | Vehicle plus customer, for this dealership only. An unknown VIN and another dealership's car both come back as "not found". |
 | `AppointmentRepository.findCandidates` | Two queries. Each returns every technician (or bay) with the required skills (or capabilities), whether it is free for the blocking range (shift covers it, no blackout, no live appointment), and how many appointments it has that day. |
 | `AppointmentRepository.createAppointment` | The write transaction: idempotency claim, one savepoint per candidate pair, event and outbox rows, stored response. Retries a deadlock. Details in [§3.3](#33-the-write-transaction). |
@@ -227,10 +227,10 @@ reads as a `404`.
 |---|---|
 | `GET /reference` | `ReferenceController` → `ReferenceService.load` → `ReferenceRepository` |
 | `GET /dealerships/:id/availability` | `AvailabilityController` → `AvailabilityService.search` → `AvailabilityRepository.loadServiceContext`, `loadCalendars` → `computeAvailability` |
-| `POST /appointments` | `AppointmentController.book` → `BookingService.book` → `AvailabilityService.serviceContext` + `AppointmentRepository.loadVehicleOwner` → `findCandidates` → `createAppointment` |
-| `PATCH /appointments/:id` | `AppointmentController.reschedule` → `BookingService.reschedule` → `loadAppointment` + `AvailabilityService.dealershipCalendar` → `findCandidates` → `AppointmentRepository.reschedule` |
-| `POST /appointments/:id/cancellation` | `AppointmentController.cancel` → `BookingService.cancel` → `loadAppointment` → `AppointmentRepository.cancel` |
-| `GET /appointments`, `GET /appointments/:id` | `AppointmentController` → `BookingService.list` / `findById` → `listViews` / `findView` |
+| `POST /appointments` | `AppointmentController.book` → `AppointmentService.book` → `AvailabilityService.serviceContext` + `AppointmentRepository.loadVehicleOwner` → `findCandidates` → `createAppointment` |
+| `PATCH /appointments/:id` | `AppointmentController.reschedule` → `AppointmentService.reschedule` → `loadAppointment` + `AvailabilityService.dealershipCalendar` → `findCandidates` → `AppointmentRepository.reschedule` |
+| `POST /appointments/:id/cancellation` | `AppointmentController.cancel` → `AppointmentService.cancel` → `loadAppointment` → `AppointmentRepository.cancel` |
+| `GET /appointments`, `GET /appointments/:id` | `AppointmentController` → `AppointmentService.list` / `findById` → `listViews` / `findView` |
 
 ### 3.2 Booking: `POST /appointments`
 
@@ -238,7 +238,7 @@ The service plans what to try; the repository tries it inside one transaction
 and reports what the database said.
 
 ```
-BookingService.book(command)
+AppointmentService.book(command)
  │
  ├─ scope check ─────────────────────────────────── 403 dealership-scope-violation
  ├─ repository.findCompletedBooking(key, fingerprint)

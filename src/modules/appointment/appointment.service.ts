@@ -54,8 +54,8 @@ const WORTH_SUGGESTING: ReadonlySet<DomainErrorCode> = new Set([
 ]);
 
 @Injectable()
-export class BookingService {
-  private readonly logger = new Logger(BookingService.name);
+export class AppointmentService {
+  private readonly logger = new Logger(AppointmentService.name);
 
   constructor(
     private readonly repository: AppointmentRepository,

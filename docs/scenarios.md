@@ -295,7 +295,7 @@ idempotency exists for — was the case that did not work.
 
 `book()` reads the key before it plans anything and answers from it when the key
 is `COMPLETED`
-([`booking.service.ts:89`](../src/modules/appointment/booking.service.ts#L89)).
+([`appointment.service.ts:89`](../src/modules/appointment/appointment.service.ts#L89)).
 The transactional claim is untouched and still does the real work: an uncommitted
 claim is invisible to that read, so two simultaneous retries still meet at the
 unique index rather than at the lookup. One primary-key read per booking buys it.

@@ -130,7 +130,7 @@ src/
 │   └── appointment/         the authoritative write side: book, move, cancel, read
 │       ├── appointment.module.ts     imports AvailabilityModule
 │       ├── appointment.types.ts      commands, results, repository shapes
-│       ├── appointment.controller.ts · booking.service.ts · appointment.repository.ts
+│       ├── appointment.controller.ts · appointment.service.ts · appointment.repository.ts
 │       ├── dtos/
 │       └── domain/          pure: booking policy, status machine, assignment
 └── cli/                     migrate, seed, openapi — compiled so they ship in the image

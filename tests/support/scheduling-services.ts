@@ -2,13 +2,13 @@ import type { DataSource } from 'typeorm';
 import { AppointmentRepository } from '@modules/appointment/appointment.repository.js';
 import { AvailabilityRepository } from '@modules/availability/availability.repository.js';
 import { AvailabilityService } from '@modules/availability/availability.service.js';
-import { BookingService } from '@modules/appointment/booking.service.js';
+import { AppointmentService } from '@modules/appointment/appointment.service.js';
 import { FixedClock } from '@tests/support/fixed-clock.js';
 import { noopMetrics } from '@tests/support/noop-metrics.js';
 
 export interface SchedulingServices {
   repository: AppointmentRepository;
-  booking: BookingService;
+  appointments: AppointmentService;
   availability: AvailabilityService;
 }
 
@@ -25,6 +25,6 @@ export function schedulingServices(dataSource: DataSource, now: Date): Schedulin
   return {
     repository,
     availability,
-    booking: new BookingService(repository, clock, availability, metrics),
+    appointments: new AppointmentService(repository, clock, availability, metrics),
   };
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { AvailabilityService } from '@modules/availability/availability.service.js';
-import type { BookingService } from '@modules/appointment/booking.service.js';
+import type { AppointmentService } from '@modules/appointment/appointment.service.js';
 import {
   NOW,
   type SchedulingFixtures,
@@ -22,14 +22,14 @@ describe('paging the lists', () => {
   let db: TestDatabase;
   let fx: SchedulingFixtures;
   let availability: AvailabilityService;
-  let booking: BookingService;
+  let booking: AppointmentService;
 
   const WHOLE_DAY = { from: at('00:00'), to: new Date(`${TEST_DAY}T23:59:00Z`) };
 
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    ({ availability, booking } = schedulingServices(db.dataSource, NOW));
+    ({ availability, appointments: booking } = schedulingServices(db.dataSource, NOW));
   });
 
   afterAll(async () => {
@@ -96,7 +96,7 @@ describe('paging the lists', () => {
         limit: 50,
         offset: 0,
         ...filter,
-      } as Parameters<BookingService['list']>[1]);
+      } as Parameters<AppointmentService['list']>[1]);
 
     // Four one-hour appointments, one per vehicle, an hour apart: no two overlap,
     // so none of them can lose a race and the order is the start order.
