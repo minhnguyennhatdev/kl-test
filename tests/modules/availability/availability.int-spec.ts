@@ -188,6 +188,9 @@ describe('browsing availability', () => {
         logging: ['query'],
         logger,
       }).initialize();
+      // Connecting runs TypeORM's own setup queries through the same logger.
+      // They are not the search's round trips, so the count starts here.
+      queries = 0;
       try {
         const service = new AvailabilityService(
           new AvailabilityRepository(counted),
