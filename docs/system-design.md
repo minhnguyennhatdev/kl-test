@@ -202,6 +202,11 @@ The constraints have these consequences:
 [`scenarios.md`](scenarios.md) on each outcome. The sections below follow the
 same request through the code.*
 
+Each booking passes two checks, in this order:
+
+1. Can this ever work? If the answer is no, the user gets an error (red box) and no other times, because waiting wouldn't help. Examples are a car this dealership doesn't hold, a service it doesn't offer, or a time outside opening hours.
+2. Is it free right now? If not, the user gets a 409 with the nearest times that are free (amber box). Picking one of those times (ASM-3) leads to a successful booking.
+
 ### 3.1 Every request
 
 ```
