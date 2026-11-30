@@ -10,6 +10,11 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
+# One run per ref at a time, so two quick pushes can't claim the same patch number.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -35,10 +40,32 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write   # push the vX.Y.Z tag
       packages: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # all tags, to find the latest version
+
+      - name: Next version
+        id: ver
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          semver='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          # This commit already released (e.g. you tagged it vX.Y.0)? Reuse that version.
+          here=$(git tag --points-at HEAD --sort=-v:refname | grep -E "$semver" | head -1 || true)
+          if [ -n "$here" ]; then
+            next=$here; new=false
+          else
+            last=$(git tag --sort=-v:refname | grep -E "$semver" | head -1 || true)
+            last=${last:-v0.0.0}
+            IFS=. read -r major minor patch <<< "${last#v}"
+            next="v${major}.${minor}.$((patch + 1))"; new=true
+          fi
+          echo "tag=$next" >> "$GITHUB_OUTPUT"
+          echo "version=${next#v}" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          echo "Version: $next (new tag: $new)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -57,6 +84,8 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=sha,prefix=sha-,format=short
+            # X.Y.Z: your vX.Y.0 release, then auto patch versions per push to main (Flux deploys the highest).
+            type=raw,value=${{ steps.ver.outputs.version }},enable=${{ steps.ver.outputs.version != '' }}
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -72,3 +101,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Only after the image is pushed, so a failed build never burns a version.
+      - name: Push git tag
+        if: steps.ver.outputs.new == 'true'
+        run: |
+          git tag "${{ steps.ver.outputs.tag }}"
+          git push origin "${{ steps.ver.outputs.tag }}"

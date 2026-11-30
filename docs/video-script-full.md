@@ -1,10 +1,10 @@
-# Video script: full recording script, about 9 minutes 20 seconds
+# Video script: full recording script, about 9 minutes 35 seconds
 
 This is the word-for-word version of [`video-script.md`](video-script.md). That
 file is the shot list; this one says what to say, what is on screen while you
 say it, and what to do if a beat goes wrong.
 
-Narration is about 1,350 words: roughly 9 minutes 20 seconds at a calm 145 words
+Narration is about 1,390 words: roughly 9 minutes 35 seconds at a calm 145 words
 a minute, inside the brief's 5–10 minutes, with room to breathe on the demo.
 Every command is real. Nothing needs to be mocked, edited around or
 pre-recorded.
@@ -81,8 +81,8 @@ export IONIQ=KMHC851HFNU000003     # Hyundai Ioniq 5, Kwame Osei
 | EV battery health | 120 min, Aisha and Bay 4 only: capacity **1** |
 | Vehicles | Golf and Transit (Margaret Hale) · Ioniq 5 (Kwame Osei) · Corsa (Elena Novak) |
 
-**On this branch a full start drops out of the availability list.** It isn't shown
-greyed at capacity 0. The demo below is written for that behaviour.
+**A full start stays on the grid at capacity 0, greyed, with its button disabled.**
+The demo below relies on that.
 
 ---
 
@@ -257,11 +257,14 @@ The result is `409 no-qualified-technician`, with three alternatives.
 > Look at the first one: ten o'clock exactly, the instant the booking that beat
 > us ends. Adjacent isn't overlapping, all the way out to the UI.
 
-**Refresh now.** 08:00 is gone from the list.
+**Refresh now.** 08:00 comes back at capacity 0, greyed, button disabled.
 
-> The moment the harness re-reads, eight o'clock disappears. There's nothing left
-> to click. The only way to lose is to act on an old list, and that's exactly the
-> case the booking path exists to lose safely.
+> The moment the harness re-reads, eight o'clock is greyed out. There's nothing
+> left to click. The only way to lose is to act on an old list, and that's exactly
+> the case the booking path exists to lose safely.
+>
+> And notice it's still *listed*. "Taken" and "we're closed" are different
+> answers, and an advisor on the phone needs both.
 
 ### Take the alternative, then give it all back (5:10)
 
@@ -365,7 +368,7 @@ docker compose logs api | grep <that id>
 
 ---
 
-## 8:35 – 9:20 · What I learned, and what was hard
+## 8:35 – 9:35 · What I learned, and what was hard
 
 **Screen:** `README.md`, **Known limitations**.
 
@@ -380,12 +383,15 @@ docker compose logs api | grep <that id>
 > busy technician instead of waiting for them, and that took the race from ten
 > seconds to under two.
 >
+> Writing the scenarios up against a live stack also broke one. A double-clicked
+> booking on the EV job, the one with a single technician, got a 409 instead of
+> its own booking back. Its test passed, because the fixture had spare capacity.
+> It's fixed now: the key is read before anything is planned.
+>
 > What's left is written down, not discovered. Assignment is greedy past eight
-> candidate pairs. An overrun doesn't push the day back. And on this branch, a
-> double-clicked booking that took the very last slot gets a 409 instead of its
-> own booking. That fix exists, and porting it is next. With another week, the
-> first thing I'd build is a matching pass over every candidate, so a busy slot is
-> never refused while an assignment exists.
+> candidate pairs, and an overrun doesn't push the day back. With another week,
+> the first thing I'd build is a matching pass over every candidate, so a busy
+> slot is never refused while an assignment exists.
 
 **Hold on the README for two seconds. Stop.**
 
@@ -410,6 +416,6 @@ learned-and-challenges close. The brief asks for each of them.
 | First booking returns 422 `lead-time-violation` | Date too close | Re-record with a date at least two days out |
 | Capacities read 2, not 4 | You picked a Saturday | Pick a weekday |
 | Booking lands an hour off the board | Summer time, sent `Z` | Send `+01:00` |
-| 08:00 already missing before the curl | A previous take left a booking | `docker compose down -v` and start again |
+| 08:00 already capacity 0 before the curl | A previous take left a booking | `docker compose down -v` and start again |
 | `uuidgen` not found | Not on this shell | Use `$(node -e "console.log(crypto.randomUUID())")` |
 | Race prints `FAILED` | Stale data from a take | Fresh stack. If it still fails, that's a real bug: stop recording |

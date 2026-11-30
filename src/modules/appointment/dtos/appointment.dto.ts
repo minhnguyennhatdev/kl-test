@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pageViewSchema } from '@commons/dtos/pagination.dto.js';
 import { APPOINTMENT_STATUSES } from '@modules/appointment/domain/appointment-status.js';
 
 /**
@@ -36,7 +37,10 @@ export type AppointmentView = z.infer<typeof appointmentViewSchema>;
 
 export const appointmentListSchema = z.object({
   appointments: z.array(appointmentViewSchema),
+  page: pageViewSchema,
 });
+
+export type AppointmentList = z.infer<typeof appointmentListSchema>;
 
 export const rescheduleResultSchema = z.object({
   appointment: appointmentViewSchema,

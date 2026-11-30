@@ -64,6 +64,10 @@ export function computeAvailability(query: AvailabilityQuery): AvailableSlot[] {
     );
   }
 
+  // A job this dealership cannot do at all is not a full diary; it is a different
+  // answer, and an empty grid is the honest one. "Never" is the write path's 422.
+  if (query.technicians.length === 0 || query.bays.length === 0) return [];
+
   const step = query.granularityMinutes * MINUTE_MS;
   const earliest = Math.max(query.window.start.getTime(), query.earliestStart.getTime());
   const latest = query.window.end.getTime();
@@ -86,11 +90,12 @@ export function computeAvailability(query: AvailabilityQuery): AvailableSlot[] {
         // workshop time and may legitimately run past closing.
         const blocking = service.extendEndBy(query.turnaroundBufferMinutes);
 
+        // A full slot is still part of the workshop's grid, and saying so is more
+        // use to an advisor than omitting it: "ten o'clock is taken" and "we do
+        // not work at ten" are different answers to the same question. Capacity
+        // zero is the one that means unbookable.
         const technicianCount = countFree(query.technicians, blocking);
-        if (technicianCount === 0) continue;
-
         const bayCount = countFree(query.bays, blocking);
-        if (bayCount === 0) continue;
 
         slots.push({
           start: service.start,
@@ -106,14 +111,19 @@ export function computeAvailability(query: AvailabilityQuery): AvailableSlot[] {
   return slots;
 }
 
-/** The `count` offered starts closest to a desired time, nearest first. */
+/**
+ * The `count` bookable starts closest to a desired time, nearest first. Offering
+ * a full slot to someone who has just lost a race would be worse than offering
+ * nothing, so the grid is narrowed here rather than by the caller.
+ */
 export function nearestSlots(
   slots: readonly AvailableSlot[],
   around: Date,
   count: number,
 ): AvailableSlot[] {
   const target = around.getTime();
-  return [...slots]
+  return slots
+    .filter((slot) => slot.capacity > 0)
     .sort(
       (a, b) =>
         Math.abs(a.start.getTime() - target) - Math.abs(b.start.getTime() - target) ||

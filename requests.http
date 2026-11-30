@@ -144,6 +144,10 @@ x-dealership-id: {{dealership}}
 GET {{host}}/api/v1/dealerships/{{dealership}}/availability?serviceTypeCode=MOT&from=2026-11-30T08:00:00Z&to=2026-11-30T12:00:00Z&granularityMinutes=15
 x-dealership-id: {{dealership}}
 
+### The second page. `page.total` counts the whole window, not the page.
+GET {{host}}/api/v1/dealerships/{{dealership}}/availability?serviceTypeCode=INTERIM_SERVICE&from=2026-11-30T00:00:00Z&to=2026-11-30T23:59:00Z&limit=5&offset=5
+x-dealership-id: {{dealership}}
+
 ### A window wider than policy allows. 422 — ask for a fortnight, not a year.
 GET {{host}}/api/v1/dealerships/{{dealership}}/availability?serviceTypeCode=INTERIM_SERVICE&from=2026-11-30T00:00:00Z&to=2027-06-01T00:00:00Z
 x-dealership-id: {{dealership}}
@@ -183,6 +187,10 @@ x-dealership-id: {{dealership}}
 
 ### The workshop's day. Filterable by window, status, technician and VIN.
 GET {{host}}/api/v1/appointments?from=2026-11-30T00:00:00Z&to=2026-12-01T00:00:00Z
+x-dealership-id: {{dealership}}
+
+### Paged. An offset past the end answers with an empty list and the real total.
+GET {{host}}/api/v1/appointments?from=2026-11-30T00:00:00Z&to=2026-12-01T00:00:00Z&limit=2&offset=2
 x-dealership-id: {{dealership}}
 
 ### Everything on Dave's list.

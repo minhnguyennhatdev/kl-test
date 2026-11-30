@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pageQuerySchema, pageViewSchema } from '@commons/dtos/pagination.dto.js';
 import type { AvailableSlot } from '@modules/availability/domain/availability.js';
 
 // z.guid() rather than z.uuid(), for the reason given in book-appointment.dto.ts.
@@ -10,6 +11,7 @@ export const availabilityQuerySchema = z.object({
   to: z.iso.datetime({ offset: true }),
   /** Overrides the configured default. Bounded so one caller cannot ask for 1-minute steps across a fortnight. */
   granularityMinutes: z.coerce.number().int().min(5).max(480).optional(),
+  ...pageQuerySchema.shape,
 });
 
 export type AvailabilityQueryDto = z.infer<typeof availabilityQuerySchema>;
@@ -36,10 +38,14 @@ export const availabilityViewSchema = z.object({
   window: z.object({ from: z.iso.datetime(), to: z.iso.datetime() }),
   granularityMinutes: z.number().int(),
   /**
-   * Advisory. A slot listed here can still lose a race at `POST /appointments`,
-   * which is the only authority on whether a booking is legal.
+   * The workshop's whole grid for the window, full slots included: `capacity: 0`
+   * means taken, which is a different answer from a slot that is not here at all.
+   * Advisory either way — a slot listed as free can still lose a race at
+   * `POST /appointments`, which is the only authority on whether a booking is legal.
    */
   slots: z.array(availabilitySlotViewSchema),
+  /** Counts the whole window, so a client can tell a short day from a short page. */
+  page: pageViewSchema,
 });
 
 export type AvailabilityView = z.infer<typeof availabilityViewSchema>;

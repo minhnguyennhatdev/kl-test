@@ -26,6 +26,7 @@ The brief's three core requirements map to the code like this:
 Related documents:
 
 - The requirements as user stories with acceptance criteria: [`user-stories.md`](user-stories.md).
+- Every scenario, what proves it, and captured output from a running stack: [`scenarios.md`](scenarios.md).
 - The build plan, test matrix and cut lines: [`build-plan.md`](build-plan.md).
 - Why each decision went the way it did: the [ADRs](adr/).
 - How to run it: [`README.md`](../README.md).
@@ -107,7 +108,7 @@ Three rules keep this graph healthy:
 3. **The `domain/` folders and `commons/time` are pure.** They contain no Nest
    decorators, no I/O and no clock reads, and they import only from
    `@commons/exceptions`, `@commons/time` and another `domain/`. That is what lets
-   159 unit tests run in about a second with no Docker.
+   160 unit tests run in about a second with no Docker.
 
 Services are plain `@Injectable()` classes, injected by class, with no interface
 tokens ([ADR 0001](adr/0001-layering.md)).
@@ -132,6 +133,7 @@ tokens ([ADR 0001](adr/0001-layering.md)).
 | Component | Role |
 |---|---|
 | `constants/exception.ts` | The error catalogue. Each `DOMAIN_ERROR` code is the problem+json `type` a client branches on, and `DOMAIN_ERROR_STATUS` maps it to HTTP. Domain errors are 4xx only. The split that matters: **422 means never, 409 means not then.** |
+| `dtos/pagination.dto.ts` | `limit` and `offset` (defaults 50 and 0, at most 200) and the `page` object, `{ limit, offset, total }`, shared by both lists. `total` counts the filter, not the table. |
 | `constants/index.ts` | Time constants, ISO weekdays, and the SQLSTATEs the repositories react to: `23P01`, `55P03`, `40P01`, `57014`. |
 | `exceptions/domain.exception.ts` | `DomainError(code, message, detail)`, the only error the domain and services throw on purpose. |
 | `filters/domain-exception.filter.ts` | Turns any failure into RFC 9457 problem+json with `type`, `status`, `detail`, extra fields such as `alternatives`, and the `correlationId`. Anything unexpected becomes a 500 and is logged with its stack. |
@@ -200,13 +202,13 @@ Exports only `AvailabilityService`.
 | Part | Role |
 |---|---|
 | `AvailabilityController` | `GET /api/v1/dealerships/:dealershipId/availability?serviceTypeCode&from&to&granularityMinutes` |
-| `AvailabilityService.search` | Checks the scope (`403`), loads the service context, bounds the window (end after start, at most 14 days, clipped to the booking horizon), computes the free starts, and records `availability_search_duration_seconds`. |
-| `AvailabilityService.nearest` | The nearest starts with capacity around a desired time, from one day before to `AVAILABILITY_ALTERNATIVE_HORIZON_DAYS` after. Used to enrich a 409. |
+| `AvailabilityService.search` | Checks the scope (`403`), loads the service context, bounds the window (end after start, at most 14 days, clipped to the booking horizon), computes the grid, pages it with `limit` and `offset` (the `total` counts the whole window), and records `availability_search_duration_seconds`. |
+| `AvailabilityService.nearest` | The nearest starts **with capacity above zero** around a desired time, from one day before to `AVAILABILITY_ALTERNATIVE_HORIZON_DAYS` after. Used to enrich a 409. |
 | `AvailabilityService.serviceContext` / `dealershipCalendar` | The module's API for the appointment module: dealership time zone, turnaround buffer, opening hours, and the service type's duration and requirements. |
 | `AvailabilityRepository.loadServiceContext` | Dealership, weekly opening hours, dated exceptions and service type. Raises `404 dealership-not-found` or `422 service-not-offered`. |
 | `AvailabilityRepository.loadCalendars` | **Five queries, whatever the window's size**: qualified technician ids, capable bay ids, and the shifts, live appointments and blackouts that touch the window. The window is padded by duration plus buffer, so a booking that starts just outside it is still seen. |
 | `domain/opening-hours.ts` | Weekly windows, lunch splits and dated closures, resolved to instants for a local date. A job must fit inside **one** window. |
-| `domain/availability.ts` | `computeAvailability`: for each local date, each opening window and each step, skip starts before `now + lead time` or that would overrun the window. Then count technicians (on shift, not booked, not blacked out) and bays free for the *blocking* range. Keep the start if both counts are above zero; `capacity = min(technicians, bays)`. `nearestSlots` ranks starts by distance from the desired time. |
+| `domain/availability.ts` | `computeAvailability`: for each local date, each opening window and each step, skip starts before `now + lead time` or that would overrun the window. Then count technicians (on shift, not booked, not blacked out) and bays free for the *blocking* range. Every start that fits is kept, with `capacity = min(technicians, bays)`: **0 means taken**. If nobody at the dealership could ever do the job, the grid is empty. `nearestSlots` ranks starts with capacity by distance from the desired time. |
 | `dtos/availability.dto.ts` | Zod query and response schemas, plus `toSlotView`. |
 | `availability.types.ts` | `ServiceContext`, `DealershipCalendar`, query and calendar shapes. |
 
@@ -225,7 +227,8 @@ Imports `AvailabilityModule`.
 | `AppointmentRepository.findCandidates` | Two queries. Each returns every technician (or bay) with the required skills (or capabilities), whether it is free for the blocking range (shift covers it, no blackout, no live appointment), and how many appointments it has that day. |
 | `AppointmentRepository.createAppointment` | The write transaction: idempotency claim, one savepoint per candidate pair, event and outbox rows, stored response. Retries a deadlock. Details in [§3.3](#33-the-write-transaction). |
 | `AppointmentRepository.reschedule` / `cancel` | The same savepoint loop as an `UPDATE` of the same row, and a status change, each with its event and outbox rows. |
-| `AppointmentRepository.findView` / `listViews` | Reads, filtered by time window, status, technician and VIN, always scoped to the dealership. |
+| `AppointmentRepository.findCompletedBooking` | Reads an `Idempotency-Key` **before** anything is planned. A different request body under the same key is `422 idempotency-key-reused`; a finished booking returns its stored response. An uncommitted claim is invisible here, so an in-flight retry is left to the transaction. |
+| `AppointmentRepository.findView` / `listViews` | Reads, always scoped to the dealership. `listViews` filters by time window, status, technician and VIN, and returns one page plus a `total`, from two statements built on the same filter so the count can't drift from the rows. |
 | `domain/booking-policy.ts` | Lead time, horizon, past start, single calendar day, shift coverage, and the service range to blocking range conversion. |
 | `domain/appointment-status.ts` | The status machine: `CONFIRMED → IN_PROGRESS → COMPLETED`; `CONFIRMED` or `IN_PROGRESS → CANCELLED`; `CONFIRMED → NO_SHOW → IN_PROGRESS`, for a customer who arrives late. `COMPLETED` and `CANCELLED` are terminal. `holdsResources()` mirrors the constraint predicate. |
 | `domain/assignment-strategy.ts` | `orderCandidates`: least-loaded first, with a preferred technician moved to the front only if eligible. `candidatePairs`: walks technician × bay *diagonally*, so the first `min(T, B)` attempts use every technician and every bay once. |
@@ -291,6 +294,9 @@ and reports what the database said.
 BookingService.book(command)
  │
  ├─ scope check ─────────────────────────────────── 403 dealership-scope-violation
+ ├─ repository.findCompletedBooking(key, fingerprint)
+ │    finished booking under this key ───────────── 200, the stored response
+ │    same key, different request ───────────────── 422 idempotency-key-reused
  ├─ in parallel:
  │    availability.serviceContext ───────────────── 404 dealership-not-found
  │                                                  422 service-not-offered
@@ -366,11 +372,14 @@ around the whole transaction:
 | Throwing, not returning, when pairs run out | Returning commits the claimed key along with nothing else. |
 | Event and outbox rows in the same transaction | An event could be published for a booking that rolled back. |
 
-> **Known gap on this branch.** The key is first read inside the transaction,
-> *after* `planSlot`. If the original booking took the last free pair, a retry
-> is refused by `assertSomethingCouldWork` before it reaches the replay, so it
-> gets a 409 instead of the original booking. Remote `main` already reads the key
-> before planning, and that change has to be ported into the TypeORM repository.
+**Why the key is also read before planning.** The claim inside the transaction
+is what makes two *simultaneous* retries safe, but it is reached only after a
+pair has been planned. If the original booking took the last free pair, the
+planner would refuse the retry as full, because it can't tell a retry from a
+rival. So `book()` answers a finished key first, with one primary-key read.
+A genuine rival with a fresh key is still refused exactly as before
+([ADR 0004](adr/0004-idempotent-booking.md), and E4 in
+[`scenarios.md` §4](scenarios.md#4--what-capturing-this-found)).
 
 ### 3.4 Reschedule and cancel
 
@@ -403,8 +412,13 @@ AvailabilityService.search
  ├─ loadServiceContext ── dealership, opening hours, exceptions, service type
  ├─ boundedWindow ── 422 if end ≤ start or > 14 days; clipped to the horizon
  ├─ loadCalendars(window padded by duration + buffer) ── 5 queries
- └─ computeAvailability (pure, in memory) ── starts with capacity > 0
+ ├─ computeAvailability (pure, in memory) ── the whole grid; a full start is capacity 0
+ └─ page: slice by offset and limit ── total = every start in the window
 ```
+
+A full start stays on the grid at capacity 0, because "ten o'clock is taken" and
+"we don't work at ten" are different answers. An empty grid means the dealership
+can't do this job at all. Alternatives are drawn only from starts with capacity.
 
 The read uses the same clock, lead time and horizon as the write, so it never
 offers a start that `book()` would refuse outright. It can still offer one that
@@ -542,7 +556,7 @@ outside the AI confirmed it.
 | The scaffold's default `@nestjs/observe`, sending telemetry to a hosted service | Review of generated defaults | Replaced with the self-hosted strategy in §5. |
 | `z.uuid()` in the request schemas, stricter than Postgres' `uuid` type | The first real HTTP request against the seeded data | `z.guid()`, plus a regression test. Fixtures had shared the wrong assumption. |
 | A first fix for 500s under contention (a savepoint theory) that made them worse | Reading the actual log line: `57014` | The short `lock_timeout` design: contention means try the next pair, not queue. |
-| "Retries are safe" for idempotency | Capturing the scenarios against a live stack | The read-before-plan fix on remote `main` (still to be ported here, §3.3). |
+| "Retries are safe" for idempotency | Capturing the scenarios against a live stack: a retry of a booking that took the last pair got someone else's 409 | The key is now read before planning (§3.3). Its test passed throughout because its fixture had spare capacity. |
 
 ### What the AI was genuinely good at
 
@@ -652,7 +666,7 @@ maintainability and observability. Observability is §5; the other four follow.
 - **Two feature modules** follow the read/write split, with one allowed
   dependency (`appointment → availability`).
 - **The business rules are pure** and tested in about a second with no Docker:
-  159 unit and property tests.
+  160 unit and property tests.
 - **The invariant is tested in SQL alone**, against a real PostgreSQL, with no
   application code involved.
 - **One Zod schema per payload** validates requests, types the handler and
@@ -668,4 +682,3 @@ maintainability and observability. Observability is §5; the other four follow.
 - Nothing relays the outbox yet.
 - A sick technician's booked jobs aren't reassigned (F1).
 - Auth is stubbed.
-- On this branch, a retried booking that took the last pair gets a 409 (§3.3).

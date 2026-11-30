@@ -50,6 +50,10 @@
       button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
       button.ghost { background: transparent; color: var(--accent); }
       button:disabled { opacity: .5; cursor: default; }
+      .spinner { display: inline-block; width: 12px; height: 12px; margin-right: 7px; vertical-align: -1px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+      #slots.stale { opacity: .4; }
       table { border-collapse: collapse; width: 100%; margin-top: 12px; font-variant-numeric: tabular-nums; }
       th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); }
       th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -194,19 +198,23 @@
             <tbody>
               ${body.slots
                 .map(
-                  (slot) => `<tr data-start="${slot.startsAt}">
+                  (slot) => `<tr data-start="${slot.startsAt}" class="${slot.capacity === 0 ? 'gone' : ''}">
                     <td>${time(slot.startsAt)}</td>
                     <td>${time(slot.endsAt)}</td>
                     <td>${slot.technicians}</td>
                     <td>${slot.serviceBays}</td>
                     <td><span class="pill">${slot.capacity}</span></td>
-                    <td><button class="ghost book" data-start="${slot.startsAt}">Book</button></td>
+                    <td>${
+                      slot.capacity === 0
+                        ? '<button class="ghost" disabled>Full</button>'
+                        : `<button class="ghost book" data-start="${slot.startsAt}">Book</button>`
+                    }</td>
                   </tr>`,
                 )
                 .join('')}
             </tbody>
           </table>
-          <p class="meta">Times are ${zone}, the dealership's own clock. Advisory: these counts were true a moment ago.</p>`;
+          <p class="meta">Times are ${zone}, the dealership's own clock. Capacity 0 is taken, not closed. Advisory: these counts were true a moment ago.</p>`;
 
         for (const button of document.querySelectorAll('button.book')) {
           button.addEventListener('click', () => book(button.dataset.start));
@@ -295,9 +303,24 @@
 
       const tomorrow = new Date(Date.now() + 86_400_000);
       $('date').value = tomorrow.toISOString().slice(0, 10);
+      const finding = (on) => {
+        $('find').disabled = on;
+        $('refresh').disabled = on;
+        $('find').innerHTML = on ? '<span class="spinner"></span>Finding slots…' : 'Find slots';
+        $('slots').classList.toggle('stale', on);
+      };
+
       const reload = async () => {
-        await findSlots();
-        await loadDiary();
+        finding(true);
+        if (!$('slots').innerHTML) {
+          $('slots').innerHTML = '<p class="meta">Asking the scheduler…</p>';
+        }
+        try {
+          await findSlots();
+          await loadDiary();
+        } finally {
+          finding(false);
+        }
       };
 
       $('find').addEventListener('click', reload);

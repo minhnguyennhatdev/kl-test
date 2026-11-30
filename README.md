@@ -27,8 +27,8 @@ that carry alternatives, correlation ids, Prometheus metrics, an OpenAPI documen
 generated from the schemas that validate requests, a demo client and a committed
 concurrency proof.
 
-**234 tests**, all passing: 159 unit and property tests in about 400ms with no
-Docker, and 75 integration and concurrency tests against a real PostgreSQL.
+**243 tests**, all passing: 160 unit and property tests in about 400ms with no
+Docker, and 83 integration and concurrency tests against a real PostgreSQL.
 Lint and `tsc --noEmit` are clean.
 The badge is [`.github/workflows/ci.yml`](.github/workflows/ci.yml): it runs all
 four on every push and pull request, in that order, on the Node version in
@@ -41,6 +41,12 @@ limitations](#known-limitations). The design document is
 [`docs/system-design.md`](docs/system-design.md); the plan it was built to,
 including the 36-scenario test matrix and the cut lines, is
 [`docs/build-plan.md`](docs/build-plan.md).
+
+Every one of those scenarios, the test that proves it, and captured transcripts
+of the headline ones running over HTTP:
+[`docs/scenarios.md`](docs/scenarios.md). It also records the bug that writing it
+exposed — an idempotent retry that was refused whenever the original booking had
+taken the last technician and bay — and the two tests that now hold it down.
 
 ## Quick start
 
@@ -138,7 +144,8 @@ scripts/race.ts              the committed concurrency proof
 harness/index.html           one-file demo client, served at /harness
 docs/
 ├── system-design.md         how a request flows from API to database
-├── user-stories.md          who uses it, what they need, and what proves it
+├── user-stories.md          the brief's requirements as stories, and what proves them
+├── scenarios.md             every scenario, what proves it, captured output
 ├── ai-collaboration.md      dated log, written while building
 ├── api/openapi.json         generated; a test fails if it drifts
 └── adr/                     why, not what
@@ -216,14 +223,20 @@ A green suite here means something.
 ## The API
 
 ```
-GET   /api/v1/dealerships/{id}/availability   advisory; may be stale
+GET   /api/v1/dealerships/{id}/availability   advisory; may be stale; paged
+      ↳ full slots are listed at capacity 0, not dropped
 POST  /api/v1/appointments                    Idempotency-Key required
-GET   /api/v1/appointments                    filtered: window, status, technician, VIN
+GET   /api/v1/appointments                    window, status, technician, VIN; paged
 GET   /api/v1/appointments/{id}
 PATCH /api/v1/appointments/{id}               reschedule
 POST  /api/v1/appointments/{id}/cancellation  retry-safe
 GET   /healthz   /readyz                      outside the prefix, for orchestrator probes
 ```
+
+Both lists take `limit` and `offset` and answer with a `page` object carrying
+`limit`, `offset` and `total`. The total describes the filter rather than the
+page, so a client can tell a short day from a short page — and it is still
+reported when the offset lands past the end.
 
 Worked examples, including every failure shape, are in
 [`requests.http`](requests.http).
@@ -239,7 +252,10 @@ never makes an unqualified or busy one eligible.
 `GET /availability` answers with the workshop's own grid — starts anchored to
 opening time, not to the caller's clock — annotated with how many technicians and
 bays are still free, so a service advisor can see whether a slot has one unit of
-capacity left or four. It is explicitly allowed to be stale: two advisors reading
+capacity left or four. A full slot stays on the grid at capacity 0 rather than
+disappearing, because "ten o'clock is taken" and "we do not work at ten" are
+different answers to the same question and an advisor on the phone needs to tell
+them apart. An empty grid means the dealership cannot do that job at all. It is explicitly allowed to be stale: two advisors reading
 the same slot are both told it is free, and one of them loses at the write. That
 split is the central architectural idea
 ([ADR 0003](docs/adr/0003-advisory-reads-authoritative-writes.md)).

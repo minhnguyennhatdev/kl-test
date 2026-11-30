@@ -68,6 +68,15 @@ interface AppointmentRow {
 }
 
 /** The read model, shared by the single-appointment and list queries. */
+const APPOINTMENT_SOURCE = `
+  FROM appointment a
+  JOIN customer c      ON c.id  = a.customer_id
+  JOIN vehicle v       ON v.id  = a.vehicle_id
+  JOIN service_type st ON st.id = a.service_type_id
+  JOIN technician t    ON t.id  = a.technician_id
+  JOIN service_bay b   ON b.id  = a.service_bay_id
+`;
+
 const APPOINTMENT_VIEW = `
   SELECT a.id,
          a.dealership_id,
@@ -87,12 +96,7 @@ const APPOINTMENT_VIEW = `
          a.service_ends_at,
          upper(a.slot) AS resources_held_until,
          a.created_at
-  FROM appointment a
-  JOIN customer c      ON c.id  = a.customer_id
-  JOIN vehicle v       ON v.id  = a.vehicle_id
-  JOIN service_type st ON st.id = a.service_type_id
-  JOIN technician t    ON t.id  = a.technician_id
-  JOIN service_bay b   ON b.id  = a.service_bay_id
+  ${APPOINTMENT_SOURCE}
 `;
 
 /**
@@ -130,6 +134,19 @@ const PAIR_FAILURES: ReadonlySet<string> = new Set([
  * own legitimate retry is then refused for ever as already in flight.
  */
 class CandidatesExhausted extends Error {}
+
+/**
+ * Replaying a key that was first used for something else would hide a client
+ * bug rather than protect against one.
+ */
+function assertSameRequest(stored: string, incoming: string, idempotencyKey: string): void {
+  if (stored === incoming) return;
+  throw new DomainError(
+    DOMAIN_ERROR.IDEMPOTENCY_KEY_REUSED,
+    'This Idempotency-Key was already used for a different request',
+    { idempotencyKey },
+  );
+}
 
 /**
  * Plain lookups go through entity repositories and the query builder. Anything
@@ -317,6 +334,27 @@ export class AppointmentRepository {
           .map((row) => ({ id: row.id, loadCount: row.load_count })),
       },
     };
+  }
+
+  /**
+   * A claim that has not committed is invisible here, so an in-flight key reads
+   * as absent and is left to `createAppointment`, which blocks on it rather than
+   * guessing. Only a finished booking is answered from this far out.
+   */
+  async findCompletedBooking(
+    idempotencyKey: string,
+    requestFingerprint: string,
+  ): Promise<AppointmentView | undefined> {
+    const existing = await this.dataSource.getRepository(IdempotencyKeyEntity).findOne({
+      select: { requestFingerprint: true, state: true, responseBody: true },
+      where: { key: idempotencyKey },
+    });
+
+    if (!existing) return undefined;
+    assertSameRequest(existing.requestFingerprint, requestFingerprint, idempotencyKey);
+    if (existing.state !== 'COMPLETED' || !existing.responseBody) return undefined;
+
+    return existing.responseBody as AppointmentView;
   }
 
   /**
@@ -550,27 +588,47 @@ export class AppointmentRepository {
     return this.viewById(this.dataSource.manager, dealershipId, appointmentId);
   }
 
-  async listViews(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentView[]> {
+  async listViews(
+    dealershipId: string,
+    filter: ListAppointmentsDto,
+  ): Promise<{ appointments: AppointmentView[]; total: number }> {
     const from = filter.from ?? null;
     const to = filter.to ?? null;
     const status = filter.status ?? null;
     const technicianId = filter.technicianId ?? null;
     const vin = filter.vin ?? null;
 
-    const rows = await this.dataSource.query<AppointmentViewSource[]>(
-      `${APPOINTMENT_VIEW}
+    // Built once and used by both statements: a count that could drift from the
+    // rows it describes is worse than no count at all.
+    const matching = `
       WHERE a.dealership_id = $1::uuid
         AND ($2::timestamptz IS NULL OR a.service_starts_at >= $2::timestamptz)
         AND ($3::timestamptz IS NULL OR a.service_starts_at < $3::timestamptz)
         AND ($4::text IS NULL OR a.status::text = $4::text)
         AND ($5::uuid IS NULL OR a.technician_id = $5::uuid)
-        AND ($6::text IS NULL OR v.vin = $6::text)
-      ORDER BY a.service_starts_at, a.id
-      LIMIT $7`,
-      [dealershipId, from, to, status, technicianId, vin, filter.limit],
-    );
+        AND ($6::text IS NULL OR v.vin = $6::text)`;
+    const params = [dealershipId, from, to, status, technicianId, vin];
 
-    return rows.map(toAppointmentView);
+    const [rows, counted] = await Promise.all([
+      this.dataSource.query<AppointmentViewSource[]>(
+        `${APPOINTMENT_VIEW}
+        ${matching}
+        ORDER BY a.service_starts_at, a.id
+        LIMIT $7 OFFSET $8`,
+        [...params, filter.limit, filter.offset],
+      ),
+      this.dataSource.query<{ total: number }[]>(
+        `SELECT count(*)::int AS total
+        ${APPOINTMENT_SOURCE}
+        ${matching}`,
+        params,
+      ),
+    ]);
+
+    return {
+      appointments: rows.map(toAppointmentView),
+      total: counted[0]?.total ?? 0,
+    };
   }
 
   private async replay(
@@ -581,13 +639,7 @@ export class AppointmentRepository {
       key: input.idempotencyKey,
     });
 
-    if (existing.requestFingerprint !== input.requestFingerprint) {
-      throw new DomainError(
-        DOMAIN_ERROR.IDEMPOTENCY_KEY_REUSED,
-        'This Idempotency-Key was already used for a different request',
-        { idempotencyKey: input.idempotencyKey },
-      );
-    }
+    assertSameRequest(existing.requestFingerprint, input.requestFingerprint, input.idempotencyKey);
 
     if (existing.state !== 'COMPLETED' || !existing.responseBody) {
       throw new DomainError(

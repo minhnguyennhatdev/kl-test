@@ -48,6 +48,10 @@ describe('browsing availability', () => {
     await truncateBookings(db.pool);
   });
 
+  /** The grid lists full slots too; these are the ones a booking could take. */
+  const bookable = (view: { slots: Array<{ startsAt: string; capacity: number }> }) =>
+    view.slots.filter((slot) => slot.capacity > 0).map((slot) => slot.startsAt);
+
   const search = (overrides: Record<string, unknown> = {}) =>
     availability.search({
       dealershipId: fx.dealershipId,
@@ -99,11 +103,17 @@ describe('browsing availability', () => {
         to: at('10:00'),
       });
 
-      const starts = (await search()).slots.map((slot) => slot.startsAt);
+      const view = await search();
+      const starts = bookable(view);
 
       expect(starts).not.toContain(at('09:00').toISOString());
       expect(starts).not.toContain(at('08:30').toISOString());
       expect(starts).toContain(at('10:00').toISOString());
+
+      // Still listed, so the advisor can say "taken" rather than "we are shut".
+      expect(view.slots.find((slot) => slot.startsAt === at('09:00').toISOString())).toMatchObject({
+        capacity: 0,
+      });
     });
 
     it('counts the capacity still free rather than just saying “some”', async () => {
@@ -134,7 +144,7 @@ describe('browsing availability', () => {
         await blackoutBay(db.pool, bay, at('13:00'), at('14:00'));
       }
 
-      const starts = (await search()).slots.map((slot) => slot.startsAt);
+      const starts = bookable(await search());
 
       expect(starts).not.toContain(at('12:30').toISOString());
       expect(starts).not.toContain(at('13:00').toISOString());
@@ -147,9 +157,7 @@ describe('browsing availability', () => {
     it('offers the EV bay’s calendar, not the workshop’s', async () => {
       await blackoutBay(db.pool, fx.bays.ev, at('08:00'), at('12:00'));
 
-      const starts = (await search({ serviceTypeCode: 'EV_BATTERY_HEALTH' })).slots.map(
-        (slot) => slot.startsAt,
-      );
+      const starts = bookable(await search({ serviceTypeCode: 'EV_BATTERY_HEALTH' }));
 
       // 120-minute job, one EV bay, blacked out all morning.
       expect(starts[0]).toBe(at('12:00').toISOString());

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { type DomainErrorCode, DOMAIN_ERROR } from '@commons/constants/exception.js';
+import { pageView } from '@commons/dtos/pagination.dto.js';
 import { DomainError, isDomainError } from '@commons/exceptions/domain.exception.js';
 import { ClockService } from '@commons/modules/clock/clock.service.js';
 import { MetricsService } from '@commons/modules/metrics/metrics.service.js';
@@ -22,7 +23,10 @@ import {
 import { assertWithinOpeningHours } from '@modules/availability/domain/opening-hours.js';
 import type { TimeSlot } from '@commons/time/time-slot.js';
 import { instantAt, localDateOf } from '@commons/time/zone.js';
-import type { AppointmentView } from '@modules/appointment/dtos/appointment.dto.js';
+import type {
+  AppointmentList,
+  AppointmentView,
+} from '@modules/appointment/dtos/appointment.dto.js';
 import type { ListAppointmentsDto } from '@modules/appointment/dtos/list-appointments.dto.js';
 import { AppointmentRepository } from '@modules/appointment/appointment.repository.js';
 import { AvailabilityService } from '@modules/availability/availability.service.js';
@@ -75,6 +79,19 @@ export class BookingService {
       );
     }
 
+    const requestFingerprint = fingerprintOf(command);
+
+    // The key is claimed inside the booking transaction, which is what makes two
+    // simultaneous retries safe — but that claim is reached only once a pair has
+    // been planned. A retry of the booking that took the last pair would be
+    // refused by the planner first, and the planner cannot tell a retry from a
+    // rival, so a finished booking is answered before any planning happens.
+    const finished = await this.repository.findCompletedBooking(
+      command.idempotencyKey,
+      requestFingerprint,
+    );
+    if (finished) return { appointment: finished, replayed: true };
+
     const [service, owner] = await Promise.all([
       this.availability.serviceContext({
         dealershipId: command.dealershipId,
@@ -109,7 +126,7 @@ export class BookingService {
 
         const outcome = await this.repository.createAppointment({
           idempotencyKey: command.idempotencyKey,
-          requestFingerprint: fingerprintOf(command),
+          requestFingerprint,
           pairs: plan.pairs,
           dealershipId: command.dealershipId,
           customerId: context.customer.id,
@@ -256,8 +273,9 @@ export class BookingService {
     return appointment;
   }
 
-  async list(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentView[]> {
-    return this.repository.listViews(dealershipId, filter);
+  async list(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentList> {
+    const { appointments, total } = await this.repository.listViews(dealershipId, filter);
+    return { appointments, page: pageView(filter, total) };
   }
 
   /** Policy, calendar and candidate resolution — identical for a booking and a move. */

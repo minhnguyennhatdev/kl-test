@@ -1,4 +1,4 @@
-# Video script: shot list, about 9 minutes 20 seconds
+# Video script: shot list, about 9 minutes 35 seconds
 
 A shot list, not a speech. The word-for-word version, with preflight checks and a
 troubleshooting table, is [`video-script-full.md`](video-script-full.md). Every
@@ -66,8 +66,8 @@ transactions.
 4. EV battery health, list left on screen. A `curl` takes 08:00 behind its back.
    Corsa at 08:00 from the stale list: `409 no-qualified-technician`, with three
    alternatives, the first at exactly 10:00.
-5. Refresh: 08:00 is gone. Book the 10:00 alternative, then cancel everything; the
-   rows come back.
+5. Refresh: 08:00 is listed at capacity 0, greyed. "Taken" isn't "closed". Book
+   the 10:00 alternative, then cancel everything; the rows come back.
 
 ### 5:25 – 6:35 · The race, for real
 
@@ -94,12 +94,13 @@ mutation.
 overturned a confident argument; predictable fixture ids exposing a hidden
 deadlock.
 
-### 8:35 – 9:20 · What I learned, and what was hard
+### 8:35 – 9:35 · What I learned, and what was hard
 
 - **Learned:** put the invariant where it can't be skipped; read the log before
   trusting a theory; comfortable fixtures only test the comfortable case.
 - **Hardest:** contention. Moving on instead of waiting took the race from ten
   seconds to under two.
-- **Left:** greedy assignment past 8 pairs, no overrun cascade, and on this branch
-  the last-slot double-click returns a 409. Next week's first job is a matching
-  pass over every candidate.
+- **Broke while writing it up:** a double-click on the last EV slot got a 409;
+  the test's fixture had spare capacity. Fixed by reading the key first.
+- **Left:** greedy assignment past 8 pairs, no overrun cascade. Next week's first
+  job is a matching pass over every candidate.

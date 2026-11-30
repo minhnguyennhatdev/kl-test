@@ -10,6 +10,8 @@ export interface AvailabilitySearch {
   from: Date;
   to: Date;
   granularityMinutes?: number;
+  limit?: number;
+  offset?: number;
 }
 
 export interface NearestSearch {

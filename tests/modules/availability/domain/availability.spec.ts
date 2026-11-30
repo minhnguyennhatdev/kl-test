@@ -53,6 +53,10 @@ const query = (overrides: Partial<Parameters<typeof computeAvailability>[0]> = {
 const startsOf = (slots: ReturnType<typeof computeAvailability>) =>
   slots.map((slot) => slot.start.toISOString());
 
+/** The grid lists full slots too; these are the ones a booking could take. */
+const bookableStarts = (slots: ReturnType<typeof computeAvailability>) =>
+  startsOf(slots.filter((slot) => slot.capacity > 0));
+
 describe('computeAvailability', () => {
   it('anchors starts to the opening time, not to the caller’s clock', () => {
     const slots = query({
@@ -73,16 +77,21 @@ describe('computeAvailability', () => {
     expect(starts).not.toContain(at('17:30').toISOString());
   });
 
-  it('drops the starts a busy technician would have covered', () => {
-    const starts = startsOf(
-      query({ technicians: [technician('tech-1', [span('09:00', '10:00')])] }),
-    );
+  it('keeps the starts a busy technician covers, at capacity zero', () => {
+    const slots = query({ technicians: [technician('tech-1', [span('09:00', '10:00')])] });
+    const bookable = bookableStarts(slots);
 
-    expect(starts).toContain(at('08:00').toISOString());
-    expect(starts).not.toContain(at('08:30').toISOString());
-    expect(starts).not.toContain(at('09:00').toISOString());
-    expect(starts).not.toContain(at('09:30').toISOString());
-    expect(starts).toContain(at('10:00').toISOString());
+    expect(bookable).toContain(at('08:00').toISOString());
+    expect(bookable).not.toContain(at('08:30').toISOString());
+    expect(bookable).not.toContain(at('09:00').toISOString());
+    expect(bookable).not.toContain(at('09:30').toISOString());
+    expect(bookable).toContain(at('10:00').toISOString());
+
+    // Still on the grid, and still answerable: taken, not outside opening hours.
+    expect(startsOf(slots)).toContain(at('09:00').toISOString());
+    expect(
+      slots.find((slot) => slot.start.toISOString() === at('09:00').toISOString()),
+    ).toMatchObject({ capacity: 0 });
   });
 
   it('reports how many resources are free, not merely that one is', () => {
@@ -106,7 +115,9 @@ describe('computeAvailability', () => {
       bays: [bay('bay-1', [span('08:00', '18:00')])],
     });
 
-    expect(slots).toEqual([]);
+    expect(bookableStarts(slots)).toEqual([]);
+    expect(slots).toHaveLength(19);
+    expect(slots.every((slot) => slot.capacity === 0 && slot.technicianCount === 2)).toBe(true);
   });
 
   it('C4 · will not offer a job that outlasts the technician’s shift', () => {
@@ -114,12 +125,12 @@ describe('computeAvailability', () => {
       technicians: [technician('tech-1', [], [span('08:00', '12:00')])],
     });
 
-    expect(startsOf(slots).at(-1)).toBe(at('11:00').toISOString());
+    expect(bookableStarts(slots).at(-1)).toBe(at('11:00').toISOString());
   });
 
   it('B6 · counts the turnaround buffer against the next job', () => {
-    const withoutBuffer = startsOf(query({ bays: [bay('bay-1', [span('10:30', '11:00')])] }));
-    const withBuffer = startsOf(
+    const withoutBuffer = bookableStarts(query({ bays: [bay('bay-1', [span('10:30', '11:00')])] }));
+    const withBuffer = bookableStarts(
       query({
         turnaroundBufferMinutes: 15,
         bays: [bay('bay-1', [span('10:30', '11:00')])],
@@ -177,6 +188,15 @@ describe('computeAvailability', () => {
 
 describe('nearestSlots', () => {
   const slots = query();
+
+  it('never offers a full slot to someone who has just lost a race', () => {
+    const withMidday = query({ technicians: [technician('tech-1', [span('12:00', '13:00')])] });
+    const nearest = nearestSlots(withMidday, at('12:10'), 3);
+
+    expect(startsOf(withMidday)).toContain(at('12:00').toISOString());
+    expect(startsOf(nearest)).not.toContain(at('12:00').toISOString());
+    expect(nearest.every((slot) => slot.capacity > 0)).toBe(true);
+  });
 
   it('orders by distance from the desired time, either side of it', () => {
     const nearest = nearestSlots(slots, at('12:10'), 3);
