@@ -5,7 +5,6 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
-  Inject,
   Param,
   Patch,
   Post,
@@ -33,10 +32,8 @@ import {
   type RescheduleAppointmentDto,
   rescheduleAppointmentSchema,
 } from '@modules/scheduling/dtos/reschedule-appointment.dto.js';
-import {
-  IBookingService,
-  type RescheduleResult,
-} from '@modules/scheduling/scheduling.interface.js';
+import { BookingService } from '@modules/scheduling/booking.service.js';
+import type { RescheduleResult } from '@modules/scheduling/scheduling.types.js';
 
 interface MutableResponse {
   status(code: number): unknown;
@@ -44,7 +41,7 @@ interface MutableResponse {
 
 @Controller(ROUTER.APPOINTMENTS.default)
 export class SchedulingController {
-  constructor(@Inject(IBookingService) private readonly booking: IBookingService) {}
+  constructor(private readonly booking: BookingService) {}
 
   @Post()
   async book(

@@ -3,10 +3,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import type { DataSource } from 'typeorm';
 import { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
 import type {
-  IAvailabilityRepository,
   ResourceCalendarQuery,
   ResourceCalendars,
-} from '@modules/scheduling/scheduling.interface.js';
+} from '@modules/scheduling/scheduling.types.js';
 
 interface IdRow {
   id: string;
@@ -29,9 +28,13 @@ interface RangeRow {
  * here is a range or array operator (`&&`, `@>`) that TypeORM has no model for.
  */
 @Injectable()
-export class AvailabilityRepositoryImplement implements IAvailabilityRepository {
+export class AvailabilityRepository {
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
+  /**
+   * Every shift, booking and blackout touching the window, in a fixed number of
+   * queries whatever the window's size. The subtraction happens in memory.
+   */
   async loadCalendars(query: ResourceCalendarQuery): Promise<ResourceCalendars> {
     const [technicians, bays] = await Promise.all([
       this.dataSource.query<IdRow[]>(

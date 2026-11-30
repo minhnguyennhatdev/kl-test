@@ -1,11 +1,11 @@
-import { Controller, Get, Headers, Inject, Query } from '@nestjs/common';
+import { Controller, Get, Headers, Query } from '@nestjs/common';
 import { ROUTER } from '@configs/route.config.js';
 import {
   type ReferenceQueryDto,
   type ReferenceView,
   referenceQuerySchema,
 } from '@modules/reference/dtos/reference.dto.js';
-import { IReferenceService } from '@modules/reference/reference.interface.js';
+import { ReferenceService } from '@modules/reference/reference.service.js';
 
 /**
  * The reference data a booking is assembled from, in one read. Without it a
@@ -14,10 +14,7 @@ import { IReferenceService } from '@modules/reference/reference.interface.js';
  */
 @Controller(ROUTER.REFERENCE)
 export class ReferenceController {
-  constructor(
-    @Inject(IReferenceService)
-    private readonly reference: IReferenceService,
-  ) {}
+  constructor(private readonly reference: ReferenceService) {}
 
   @Get()
   async load(

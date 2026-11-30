@@ -189,7 +189,7 @@ makes the vehicle overlap constraint meaningful across tenants (ASM-17).
 
 `domain/` is pure on purpose: 159 unit tests run in about 300ms with no Docker,
 which is only possible while nothing in there reads a clock or a database. The
-clock itself is injected (`IClock`), so lead time, booking horizon and
+clock itself is injected (`ClockService`), so lead time, booking horizon and
 daylight-saving behaviour are deterministic under test rather than "re-run it in
 March".
 

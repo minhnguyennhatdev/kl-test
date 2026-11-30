@@ -1,8 +1,13 @@
-import type { Provider } from '@nestjs/common';
-import { IClock } from '@commons/modules/clock/clock.interface.js';
-import { SystemClockImplement } from '@commons/modules/clock/implements/system-clock.implement.js';
+import { Injectable } from '@nestjs/common';
 
-export const ClockService: Provider = {
-  provide: IClock,
-  useClass: SystemClockImplement,
-};
+/**
+ * Injected everywhere "now" is needed. Nothing in the domain or the use cases
+ * reads the system clock directly, so lead-time, horizon and daylight-saving
+ * behaviour are deterministic under test (see `tests/support/fixed-clock.ts`).
+ */
+@Injectable()
+export class ClockService {
+  now(): Date {
+    return new Date();
+  }
+}

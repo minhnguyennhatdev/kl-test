@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { halfOpenRange } from '@databases/postgres/range.js';
-import type { AppointmentRepositoryImplement } from '@modules/scheduling/implements/appointment-repository.implement.js';
-import type { BookingServiceImplement } from '@modules/scheduling/implements/booking-service.implement.js';
-import type { BookAppointmentCommand } from '@modules/scheduling/scheduling.interface.js';
+import type { AppointmentRepository } from '@modules/scheduling/appointment.repository.js';
+import type { BookingService } from '@modules/scheduling/booking.service.js';
+import type { BookAppointmentCommand } from '@modules/scheduling/scheduling.types.js';
 import {
   NOW,
   type SchedulingFixtures,
@@ -25,8 +25,8 @@ import { schedulingServices } from '@tests/support/scheduling-services.js';
 describe('booking a service appointment', () => {
   let db: TestDatabase;
   let fx: SchedulingFixtures;
-  let repository: AppointmentRepositoryImplement;
-  let service: BookingServiceImplement;
+  let repository: AppointmentRepository;
+  let service: BookingService;
 
   beforeAll(async () => {
     db = await startTestDatabase();

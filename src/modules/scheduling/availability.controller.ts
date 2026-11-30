@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, Inject, Param, Query } from '@nestjs/common';
+import { Controller, Get, Headers, Param, Query } from '@nestjs/common';
 import { ROUTER } from '@configs/route.config.js';
 import {
   type AvailabilityQueryDto,
@@ -6,7 +6,7 @@ import {
   availabilityQuerySchema,
   dealershipIdSchema,
 } from '@modules/scheduling/dtos/availability.dto.js';
-import { IAvailabilityService } from '@modules/scheduling/scheduling.interface.js';
+import { AvailabilityService } from '@modules/scheduling/availability.service.js';
 
 /**
  * The advisory half of the API (ADR 0003). Everything here may be stale by the
@@ -14,10 +14,7 @@ import { IAvailabilityService } from '@modules/scheduling/scheduling.interface.j
  */
 @Controller(ROUTER.AVAILABILITY.default)
 export class AvailabilityController {
-  constructor(
-    @Inject(IAvailabilityService)
-    private readonly availability: IAvailabilityService,
-  ) {}
+  constructor(private readonly availability: AvailabilityService) {}
 
   @Get()
   async search(

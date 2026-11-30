@@ -1,10 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ReferenceController } from '@modules/reference/reference.controller.js';
-import { IReferenceService } from '@modules/reference/reference.interface.js';
-import {
-  ReferenceRepository,
-  ReferenceService,
-} from '@modules/reference/reference.service.js';
+import { ReferenceRepository } from '@modules/reference/reference.repository.js';
+import { ReferenceService } from '@modules/reference/reference.service.js';
 
 /**
  * Reference data — dealerships, what they service, and whose cars they hold.
@@ -13,6 +10,6 @@ import {
 @Module({
   controllers: [ReferenceController],
   providers: [ReferenceService, ReferenceRepository],
-  exports: [IReferenceService],
+  exports: [ReferenceService],
 })
 export class ReferenceModule {}

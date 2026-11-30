@@ -1,31 +1,31 @@
 import type { DataSource } from 'typeorm';
-import { FixedClockImplement } from '@commons/modules/clock/implements/fixed-clock.implement.js';
-import { NoopMetricsImplement } from '@commons/modules/metrics/implements/noop-metrics.implement.js';
-import { AppointmentRepositoryImplement } from '@modules/scheduling/implements/appointment-repository.implement.js';
-import { AvailabilityRepositoryImplement } from '@modules/scheduling/implements/availability-repository.implement.js';
-import { AvailabilityServiceImplement } from '@modules/scheduling/implements/availability-service.implement.js';
-import { BookingServiceImplement } from '@modules/scheduling/implements/booking-service.implement.js';
+import { AppointmentRepository } from '@modules/scheduling/appointment.repository.js';
+import { AvailabilityRepository } from '@modules/scheduling/availability.repository.js';
+import { AvailabilityService } from '@modules/scheduling/availability.service.js';
+import { BookingService } from '@modules/scheduling/booking.service.js';
+import { FixedClock } from '@tests/support/fixed-clock.js';
+import { noopMetrics } from '@tests/support/noop-metrics.js';
 
 export interface SchedulingServices {
-  repository: AppointmentRepositoryImplement;
-  booking: BookingServiceImplement;
-  availability: AvailabilityServiceImplement;
+  repository: AppointmentRepository;
+  booking: BookingService;
+  availability: AvailabilityService;
 }
 
 /** The real wiring, minus Nest. Integration suites exercise the same graph the module builds. */
 export function schedulingServices(dataSource: DataSource, now: Date): SchedulingServices {
-  const clock = new FixedClockImplement(now);
-  const metrics = new NoopMetricsImplement();
-  const repository = new AppointmentRepositoryImplement(dataSource);
-  const availability = new AvailabilityServiceImplement(
+  const clock = new FixedClock(now);
+  const metrics = noopMetrics();
+  const repository = new AppointmentRepository(dataSource);
+  const availability = new AvailabilityService(
     repository,
-    new AvailabilityRepositoryImplement(dataSource),
+    new AvailabilityRepository(dataSource),
     clock,
     metrics,
   );
   return {
     repository,
     availability,
-    booking: new BookingServiceImplement(repository, clock, availability, metrics),
+    booking: new BookingService(repository, clock, availability, metrics),
   };
 }

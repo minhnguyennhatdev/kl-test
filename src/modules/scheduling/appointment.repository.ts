@@ -31,11 +31,10 @@ import type {
   CreateAppointmentInput,
   CreateAppointmentOutcome,
   FindCandidatesInput,
-  IAppointmentRepository,
   RescheduleAppointmentInput,
   RescheduleAppointmentOutcome,
   ServiceContext,
-} from '@modules/scheduling/scheduling.interface.js';
+} from '@modules/scheduling/scheduling.types.js';
 
 interface CandidateRow {
   id: string;
@@ -142,8 +141,8 @@ class CandidatesExhausted extends Error {}
  * savepoint loop is raw SQL on the transaction's own connection.
  */
 @Injectable()
-export class AppointmentRepositoryImplement implements IAppointmentRepository {
-  private readonly logger = new Logger(AppointmentRepositoryImplement.name);
+export class AppointmentRepository {
+  private readonly logger = new Logger(AppointmentRepository.name);
 
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 

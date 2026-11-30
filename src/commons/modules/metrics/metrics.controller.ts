@@ -1,6 +1,6 @@
-import { Controller, Get, Inject, Res } from '@nestjs/common';
+import { Controller, Get, Res } from '@nestjs/common';
 import { ROUTER } from '@configs/route.config.js';
-import { IMetrics } from '@commons/modules/metrics/metrics.interface.js';
+import { MetricsService } from '@commons/modules/metrics/metrics.service.js';
 
 interface MutableResponse {
   setHeader?(name: string, value: string): void;
@@ -8,7 +8,7 @@ interface MutableResponse {
 
 @Controller()
 export class MetricsController {
-  constructor(@Inject(IMetrics) private readonly metrics: IMetrics) {}
+  constructor(private readonly metrics: MetricsService) {}
 
   /** Prometheus exposition, outside the versioned prefix: scrapers are not API clients. */
   @Get(ROUTER.METRICS)

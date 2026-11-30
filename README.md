@@ -97,10 +97,10 @@ src/
 │   ├── filters/             problem+json
 │   ├── interceptors/        RED metrics, labelled by route pattern
 │   └── modules/
-│       ├── clock/           IClock + implements/ (system, fixed)
+│       ├── clock/           ClockService
 │       ├── correlation/     AsyncLocalStorage request context
 │       ├── logger/          SystemLogger (Pino)
-│       ├── metrics/         IMetrics + implements/ (prometheus, noop)
+│       ├── metrics/         MetricsService (Prometheus)
 │       └── openapi/         generated contract, and the demo harness route
 ├── configs/
 │   ├── configuration.ts     frozen `config`, Zod-validated at import
@@ -114,11 +114,11 @@ src/
 │   ├── health/              liveness and readiness
 │   └── scheduling/          the feature
 │       ├── scheduling.module.ts
-│       ├── scheduling.interface.ts   ports + Symbol tokens
-│       ├── scheduling.service.ts     provider wiring
+│       ├── scheduling.types.ts       commands, results, repository shapes
 │       ├── *.controller.ts           HTTP, Zod-validated
+│       ├── *.service.ts              booking + availability use cases
+│       ├── *.repository.ts           TypeORM reads and writes, SQL
 │       ├── dtos/            Zod schemas; the OpenAPI document is generated from these
-│       ├── implements/      booking + availability services, repositories, SQL
 │       └── domain/          pure rules — no Nest, no I/O, no clock reads
 └── cli/                     migrate, seed, openapi — compiled so they ship in the image
 
@@ -126,7 +126,7 @@ migrations/                  plain forward-only SQL. 0004 holds the invariant
 tests/                       mirrors src/ path for path
 ├── *.spec.ts                unit and property — no Docker, ~300ms
 ├── *.int-spec.ts            real PostgreSQL via Testcontainers
-└── support/                 container bootstrap, fixtures, service wiring
+└── support/                 container bootstrap, fixtures, service wiring, test doubles
 scripts/race.ts              the committed concurrency proof
 harness/index.html           one-file demo client, served at /harness
 docs/
@@ -136,11 +136,12 @@ docs/
 └── adr/                     why, not what
 ```
 
-The layout, the naming and the dependency-injection idiom follow the house kit,
+The layout and the naming follow the house kit,
 [`minhnguyennhatdev/NESTJS-KIT`](https://github.com/minhnguyennhatdev/NESTJS-KIT):
 `commons/` · `configs/` · `databases/<engine>/` · `modules/<feature>/`, the
-`RootModules` / `FeatureModules` split, `appConfig(app)`, `ROUTER`, and the
-interface + `Symbol` token + `implements/` pattern for providers. Imports go
+`RootModules` / `FeatureModules` split, `appConfig(app)` and `ROUTER`. Services
+are plain `@Injectable()` classes injected by class, without the kit's interface +
+`Symbol` token + `implements/` indirection. Imports go
 through `@app`, `@commons/*`, `@configs/*`, `@databases/*` and `@modules/*`.
 [ADR 0001](docs/adr/0001-layering.md) records what was adopted, what was adapted
 for this stack, and why.

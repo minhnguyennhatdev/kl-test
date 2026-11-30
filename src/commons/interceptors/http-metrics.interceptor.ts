@@ -2,7 +2,6 @@ import {
   type CallHandler,
   type ExecutionContext,
   HttpException,
-  Inject,
   Injectable,
   type NestInterceptor,
 } from '@nestjs/common';
@@ -12,7 +11,7 @@ import type { Observable } from 'rxjs';
 import { tap } from 'rxjs';
 import { DOMAIN_ERROR_STATUS } from '@commons/constants/exception.js';
 import { isDomainError } from '@commons/exceptions/domain.exception.js';
-import { IMetrics } from '@commons/modules/metrics/metrics.interface.js';
+import { MetricsService } from '@commons/modules/metrics/metrics.service.js';
 
 const NANOS_PER_SECOND = 1e9;
 
@@ -25,7 +24,7 @@ const NANOS_PER_SECOND = 1e9;
 @Injectable()
 export class HttpMetricsInterceptor implements NestInterceptor {
   constructor(
-    @Inject(IMetrics) private readonly metrics: IMetrics,
+    private readonly metrics: MetricsService,
     private readonly reflector: Reflector,
   ) {}
 

@@ -1,9 +1,9 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DAY_MS, MINUTE_MS } from '@commons/constants/index.js';
 import { DOMAIN_ERROR } from '@commons/constants/exception.js';
 import { DomainError } from '@commons/exceptions/domain.exception.js';
-import { IClock } from '@commons/modules/clock/clock.interface.js';
-import { IMetrics } from '@commons/modules/metrics/metrics.interface.js';
+import { ClockService } from '@commons/modules/clock/clock.service.js';
+import { MetricsService } from '@commons/modules/metrics/metrics.service.js';
 import { config } from '@configs/configuration.js';
 import { halfOpenRange } from '@databases/postgres/range.js';
 import {
@@ -17,24 +17,21 @@ import {
   type AvailabilityView,
   toSlotView,
 } from '@modules/scheduling/dtos/availability.dto.js';
-import {
-  type AvailabilitySearch,
-  IAppointmentRepository,
-  IAvailabilityRepository,
-  type IAvailabilityService,
-  type NearestSearch,
-  type ServiceContext,
-} from '@modules/scheduling/scheduling.interface.js';
+import { AppointmentRepository } from '@modules/scheduling/appointment.repository.js';
+import { AvailabilityRepository } from '@modules/scheduling/availability.repository.js';
+import type {
+  AvailabilitySearch,
+  NearestSearch,
+  ServiceContext,
+} from '@modules/scheduling/scheduling.types.js';
 
 @Injectable()
-export class AvailabilityServiceImplement implements IAvailabilityService {
+export class AvailabilityService {
   constructor(
-    @Inject(IAppointmentRepository)
-    private readonly appointments: IAppointmentRepository,
-    @Inject(IAvailabilityRepository)
-    private readonly calendars: IAvailabilityRepository,
-    @Inject(IClock) private readonly clock: IClock,
-    @Inject(IMetrics) private readonly metrics: IMetrics,
+    private readonly appointments: AppointmentRepository,
+    private readonly calendars: AvailabilityRepository,
+    private readonly clock: ClockService,
+    private readonly metrics: MetricsService,
   ) {}
 
   async search(query: AvailabilitySearch): Promise<AvailabilityView> {
@@ -78,6 +75,7 @@ export class AvailabilityServiceImplement implements IAvailabilityService {
     };
   }
 
+  /** Nearest bookable starts to a desired time. Used to enrich a 409 (ASM-3). */
   async nearest(query: NearestSearch): Promise<AvailabilitySlotView[]> {
     if (query.count <= 0) return [];
 

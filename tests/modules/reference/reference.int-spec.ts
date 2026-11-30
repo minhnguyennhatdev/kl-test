@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DOMAIN_ERROR } from '@commons/constants/exception.js';
-import { ReferenceRepositoryImplement } from '@modules/reference/implements/reference-repository.implement.js';
-import { ReferenceServiceImplement } from '@modules/reference/implements/reference-service.implement.js';
+import { ReferenceRepository } from '@modules/reference/reference.repository.js';
+import { ReferenceService } from '@modules/reference/reference.service.js';
 import { type TestDatabase, startTestDatabase } from '@tests/support/postgres.js';
 import {
   type SchedulingFixtures,
@@ -17,14 +17,14 @@ import {
 describe('the reference data a booking is assembled from', () => {
   let db: TestDatabase;
   let fx: SchedulingFixtures;
-  let reference: ReferenceServiceImplement;
+  let reference: ReferenceService;
 
   const filter = { limit: 50 };
 
   beforeAll(async () => {
     db = await startTestDatabase();
     fx = await createSchedulingFixtures(db.pool);
-    reference = new ReferenceServiceImplement(new ReferenceRepositoryImplement(db.dataSource));
+    reference = new ReferenceService(new ReferenceRepository(db.dataSource));
   });
 
   afterAll(async () => {

@@ -13,7 +13,6 @@ import type {
   ServiceTypeView,
   VehicleView,
 } from '@modules/reference/dtos/reference.dto.js';
-import type { IReferenceRepository } from '@modules/reference/reference.interface.js';
 
 interface VehicleRow {
   vin: string;
@@ -24,7 +23,7 @@ interface VehicleRow {
 }
 
 @Injectable()
-export class ReferenceRepositoryImplement implements IReferenceRepository {
+export class ReferenceRepository {
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
   async listDealerships(): Promise<DealershipView[]> {

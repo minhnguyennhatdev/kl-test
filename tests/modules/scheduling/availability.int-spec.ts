@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { DataSource, type Logger } from 'typeorm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { FixedClockImplement } from '@commons/modules/clock/implements/fixed-clock.implement.js';
-import { NoopMetricsImplement } from '@commons/modules/metrics/implements/noop-metrics.implement.js';
-import { AppointmentRepositoryImplement } from '@modules/scheduling/implements/appointment-repository.implement.js';
-import { AvailabilityRepositoryImplement } from '@modules/scheduling/implements/availability-repository.implement.js';
-import { AvailabilityServiceImplement } from '@modules/scheduling/implements/availability-service.implement.js';
-import type { BookingServiceImplement } from '@modules/scheduling/implements/booking-service.implement.js';
+import { FixedClock } from '@tests/support/fixed-clock.js';
+import { noopMetrics } from '@tests/support/noop-metrics.js';
+import { AppointmentRepository } from '@modules/scheduling/appointment.repository.js';
+import { AvailabilityRepository } from '@modules/scheduling/availability.repository.js';
+import { AvailabilityService } from '@modules/scheduling/availability.service.js';
+import type { BookingService } from '@modules/scheduling/booking.service.js';
 import { type TestDatabase, startTestDatabase, truncateBookings } from '@tests/support/postgres.js';
 import {
   NOW,
@@ -27,8 +27,8 @@ import { schedulingServices } from '@tests/support/scheduling-services.js';
 describe('browsing availability', () => {
   let db: TestDatabase;
   let fx: SchedulingFixtures;
-  let availability: AvailabilityServiceImplement;
-  let booking: BookingServiceImplement;
+  let availability: AvailabilityService;
+  let booking: BookingService;
 
   const day = (from = '00:00', to?: string) => ({
     from: at(from),
@@ -182,11 +182,11 @@ describe('browsing availability', () => {
         logger,
       }).initialize();
       try {
-        const service = new AvailabilityServiceImplement(
-          new AppointmentRepositoryImplement(counted),
-          new AvailabilityRepositoryImplement(counted),
-          new FixedClockImplement(NOW),
-          new NoopMetricsImplement(),
+        const service = new AvailabilityService(
+          new AppointmentRepository(counted),
+          new AvailabilityRepository(counted),
+          new FixedClock(NOW),
+          noopMetrics(),
         );
         await service.search({
           dealershipId: fx.dealershipId,

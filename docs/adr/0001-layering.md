@@ -36,8 +36,7 @@ src/
 │   ├── constants/                index.ts, exception.ts (the error-code catalogue)
 │   ├── exceptions/               DomainError
 │   └── modules/
-│       ├── clock/                clock.interface.ts · clock.service.ts
-│       │   └── implements/       system-clock · fixed-clock
+│       ├── clock/                clock.module.ts · clock.service.ts
 │       └── logger/               logger.module.ts · system-logger.ts
 ├── configs/
 │   ├── configuration.ts          frozen `config`, validated at import
@@ -62,11 +61,6 @@ Adopted along with the folders:
   manifest rather than an import pile.
 - **`appConfig(app)`** for everything global, called from `main.ts`.
 - **`ROUTER`** in `route.config.ts`: no route string literal in a controller.
-- **Interface + `Symbol` token + `implements/`** for dependency injection — an
-  `IThing` interface and a `const IThing = Symbol('IThing')` beside it, a
-  `*.service.ts` exporting the `Provider` that binds the token to a class, and the
-  class itself under `implements/`. `commons/modules/clock` is the worked example;
-  `modules/scheduling` follows it in M3.
 - **`SystemLogger`** as the application logger, wired with
   `app.useLogger(app.get(SystemLogger))`.
 
@@ -81,14 +75,15 @@ Adopted along with the folders:
 | `console.warn('--CONFIG--', config)` on boot | removed | The object holds a database URL with credentials in it. |
 | Jest, `rootDir: src` | Vitest | What the Nest 12 scaffold ships. Unit specs still sit beside the code, as in the kit. |
 | no `test/` directory | `test/` for the Testcontainers suites | They need a real PostgreSQL and a separate Vitest config, and must stay out of the fast default `npm test`. |
-| no domain layer | `modules/scheduling/domain/` | The kit has no feature with rules worth isolating; this one does. The folder sits beside `implements/` inside the feature, so it extends the convention rather than contradicting it. |
+| no domain layer | `modules/scheduling/domain/` | The kit has no feature with rules worth isolating; this one does. The folder sits beside the feature's services and repositories, so it extends the convention rather than contradicting it. |
+| Interface + `Symbol` token + `implements/` for every provider | plain `@Injectable()` classes, injected by class | Every token had exactly one production implementation, so the interface, the token, the `Provider` object and the `implements/` file were four places to change for one class. Test doubles subclass or stand in for the class from `tests/support/`. Adopted at first, removed once the indirection had shown it bought nothing. |
 
 ## Consequences
 
 - A reviewer who knows the kit can navigate this repository without being told how.
 - The dependency rule survives and is narrower than before:
   `modules/scheduling/domain` imports from `@commons` and nothing else. No Nest
-  decorator, no I/O, no `Date.now()` — time arrives through the injected `IClock`.
+  decorator, no I/O, no `Date.now()` — time arrives through the injected `ClockService`.
   That is what keeps `npm test` free of Docker, at ~200ms for 102 tests.
 - Aliases mean the build is now two steps (`nest build && tsc-alias`). Forgetting
   the second one produces a `dist` that cannot resolve `@commons/...` at runtime,

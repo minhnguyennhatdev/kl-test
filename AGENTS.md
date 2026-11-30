@@ -49,8 +49,9 @@ service. OpenTelemetry was planned and deliberately cut; see ADR 0006.
   double-booked technician, bay or vehicle unrepresentable. Never "fix" a 23P01 by
   removing a constraint, and never add a write path that bypasses them.
 - **Ranges are half-open `[start, end)`.** Back-to-back bookings must not collide.
-- **Nothing reads the system clock directly.** Inject `IClock`
-  (`@commons/modules/clock/clock.interface.js`).
+- **Nothing reads the system clock directly.** Inject `ClockService`
+  (`@commons/modules/clock/clock.service.js`); tests use `FixedClock` from
+  `tests/support/fixed-clock.ts`.
 - **`src/modules/scheduling/domain` stays pure**: no Nest decorators, no I/O, no clock
   reads, and imports from `common/errors` and `common/time` only. It is tested
   without Docker in milliseconds, and that is only possible while it stays pure.
@@ -68,10 +69,11 @@ The layout follows the house kit, `minhnguyennhatdev/NESTJS-KIT`: `commons/`,
 
 - A new feature is `src/modules/<feature>/` with its own `<feature>.module.ts`,
   registered in the `FeatureModules` array in `app.module.ts`.
-- A service is an `I<Name>Service` interface plus a `Symbol` of the same name in
-  `<feature>.interface.ts`, a `Provider` in `<feature>.service.ts`, and the class
-  in `implements/<name>-service.implement.ts`. `commons/modules/clock` is the
-  worked example.
+- A service is a plain `@Injectable()` class in `<name>.service.ts` (a repository
+  in `<name>.repository.ts`), listed directly in the module's `providers` and
+  injected by its class — no interface, no `Symbol` token, no `implements/`
+  folder. Shared command and result shapes live in `<feature>.types.ts`. Test
+  doubles live in `tests/support/`, not in `src/`.
 - Route paths live in `configs/route.config.ts` as `ROUTER`. A controller never
   carries a path literal.
 - Anything global (pipes, interceptors, prefix) goes in `configs/app.config.ts`,

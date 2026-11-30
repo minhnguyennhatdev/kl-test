@@ -1,10 +1,12 @@
-import type { IClock } from '@commons/modules/clock/clock.interface.js';
+import { ClockService } from '@commons/modules/clock/clock.service.js';
 
 /** Test double. Lets a spec sit on a chosen instant, including a DST boundary. */
-export class FixedClockImplement implements IClock {
-  constructor(private instant: Date) {}
+export class FixedClock extends ClockService {
+  constructor(private instant: Date) {
+    super();
+  }
 
-  now(): Date {
+  override now(): Date {
     return new Date(this.instant);
   }
 

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { type DomainErrorCode, DOMAIN_ERROR } from '@commons/constants/exception.js';
 import { DomainError, isDomainError } from '@commons/exceptions/domain.exception.js';
-import { IClock } from '@commons/modules/clock/clock.interface.js';
-import { IMetrics } from '@commons/modules/metrics/metrics.interface.js';
+import { ClockService } from '@commons/modules/clock/clock.service.js';
+import { MetricsService } from '@commons/modules/metrics/metrics.service.js';
 import { config } from '@configs/configuration.js';
 import { halfOpenRange } from '@databases/postgres/range.js';
 import { assertTransition } from '@modules/scheduling/domain/appointment-status.js';
@@ -24,18 +24,17 @@ import type { TimeSlot } from '@modules/scheduling/domain/time-slot.js';
 import { instantAt, localDateOf } from '@modules/scheduling/domain/zone.js';
 import type { AppointmentView } from '@modules/scheduling/dtos/appointment.dto.js';
 import type { ListAppointmentsDto } from '@modules/scheduling/dtos/list-appointments.dto.js';
-import {
-  type BookAppointmentCommand,
-  type BookingResult,
-  type CancelAppointmentCommand,
-  type CandidatePools,
-  IAppointmentRepository,
-  IAvailabilityService,
-  type IBookingService,
-  type RescheduleAppointmentCommand,
-  type RescheduleResult,
-  type ServiceContext,
-} from '@modules/scheduling/scheduling.interface.js';
+import { AppointmentRepository } from '@modules/scheduling/appointment.repository.js';
+import { AvailabilityService } from '@modules/scheduling/availability.service.js';
+import type {
+  BookAppointmentCommand,
+  BookingResult,
+  CancelAppointmentCommand,
+  CandidatePools,
+  RescheduleAppointmentCommand,
+  RescheduleResult,
+  ServiceContext,
+} from '@modules/scheduling/scheduling.types.js';
 
 /**
  * Failures worth answering with alternatives: the dealership could do this job,
@@ -50,16 +49,14 @@ const WORTH_SUGGESTING: ReadonlySet<DomainErrorCode> = new Set([
 ]);
 
 @Injectable()
-export class BookingServiceImplement implements IBookingService {
-  private readonly logger = new Logger(BookingServiceImplement.name);
+export class BookingService {
+  private readonly logger = new Logger(BookingService.name);
 
   constructor(
-    @Inject(IAppointmentRepository)
-    private readonly repository: IAppointmentRepository,
-    @Inject(IClock) private readonly clock: IClock,
-    @Inject(IAvailabilityService)
-    private readonly availability: IAvailabilityService,
-    @Inject(IMetrics) private readonly metrics: IMetrics,
+    private readonly repository: AppointmentRepository,
+    private readonly clock: ClockService,
+    private readonly availability: AvailabilityService,
+    private readonly metrics: MetricsService,
   ) {}
 
   /**

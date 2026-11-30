@@ -6,11 +6,6 @@ import type {
 import type { ResourceCalendar } from '@modules/scheduling/domain/availability.js';
 import type { OpeningSchedule } from '@modules/scheduling/domain/opening-hours.js';
 import type { AppointmentView } from '@modules/scheduling/dtos/appointment.dto.js';
-import type {
-  AvailabilitySlotView,
-  AvailabilityView,
-} from '@modules/scheduling/dtos/availability.dto.js';
-import type { ListAppointmentsDto } from '@modules/scheduling/dtos/list-appointments.dto.js';
 
 /* ── commands ─────────────────────────────────────────────────────────────── */
 
@@ -50,17 +45,7 @@ export interface RescheduleResult {
   movedFrom: { serviceStartsAt: string; serviceEndsAt: string };
 }
 
-/* ── services ─────────────────────────────────────────────────────────────── */
-
-export interface IBookingService {
-  book(command: BookAppointmentCommand): Promise<BookingResult>;
-  reschedule(command: RescheduleAppointmentCommand): Promise<RescheduleResult>;
-  cancel(command: CancelAppointmentCommand): Promise<AppointmentView>;
-  findById(dealershipId: string, appointmentId: string): Promise<AppointmentView>;
-  list(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentView[]>;
-}
-
-export const IBookingService = Symbol('IBookingService');
+/* ── queries ──────────────────────────────────────────────────────────────── */
 
 export interface AvailabilitySearch {
   principalDealershipId?: string;
@@ -78,15 +63,7 @@ export interface NearestSearch {
   count: number;
 }
 
-export interface IAvailabilityService {
-  search(query: AvailabilitySearch): Promise<AvailabilityView>;
-  /** Nearest bookable starts to a desired time. Used to enrich a 409 (ASM-3). */
-  nearest(query: NearestSearch): Promise<AvailabilitySlotView[]>;
-}
-
-export const IAvailabilityService = Symbol('IAvailabilityService');
-
-/* ── repository contracts ─────────────────────────────────────────────────── */
+/* ── repository shapes ────────────────────────────────────────────────────── */
 
 /** Everything about the dealership and the job, with no vehicle attached. */
 export interface ServiceContext {
@@ -180,42 +157,6 @@ export interface RescheduleAppointmentInput {
 export type RescheduleAppointmentOutcome =
   { kind: 'rescheduled'; appointment: AppointmentView } | { kind: 'exhausted' };
 
-export interface IAppointmentRepository {
-  loadServiceContext(input: {
-    dealershipId: string;
-    serviceTypeCode: string;
-  }): Promise<ServiceContext>;
-
-  loadContext(input: {
-    dealershipId: string;
-    vin: string;
-    serviceTypeCode: string;
-  }): Promise<BookingContext>;
-
-  loadAppointment(
-    dealershipId: string,
-    appointmentId: string,
-  ): Promise<{ record: AppointmentRecord; context: ServiceContext } | undefined>;
-
-  findCandidates(input: FindCandidatesInput): Promise<CandidatePools>;
-
-  createAppointment(input: CreateAppointmentInput): Promise<CreateAppointmentOutcome>;
-
-  reschedule(input: RescheduleAppointmentInput): Promise<RescheduleAppointmentOutcome>;
-
-  cancel(input: {
-    appointmentId: string;
-    dealershipId: string;
-    reason?: string;
-  }): Promise<AppointmentView>;
-
-  findView(dealershipId: string, appointmentId: string): Promise<AppointmentView | undefined>;
-
-  listViews(dealershipId: string, filter: ListAppointmentsDto): Promise<AppointmentView[]>;
-}
-
-export const IAppointmentRepository = Symbol('IAppointmentRepository');
-
 export interface ResourceCalendarQuery {
   dealershipId: string;
   windowRange: string;
@@ -227,13 +168,3 @@ export interface ResourceCalendars {
   technicians: ResourceCalendar[];
   bays: ResourceCalendar[];
 }
-
-export interface IAvailabilityRepository {
-  /**
-   * Every shift, booking and blackout touching the window, in a fixed number of
-   * queries whatever the window's size. The subtraction happens in memory.
-   */
-  loadCalendars(query: ResourceCalendarQuery): Promise<ResourceCalendars>;
-}
-
-export const IAvailabilityRepository = Symbol('IAvailabilityRepository');
