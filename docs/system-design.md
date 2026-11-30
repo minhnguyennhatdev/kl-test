@@ -46,6 +46,13 @@ Two ideas shape everything below:
 
 ## 1. Architecture
 
+![Tech design: clients, the NestJS request pipeline and modules, and PostgreSQL](images/tech-design.webp)
+
+*Overview. Clients reach the API through one request pipeline; the domain stays
+pure, repositories talk to PostgreSQL, and the booking invariant lives in the
+schema. "Scheduling module" in the picture is now two modules, `availability`
+and `appointment` ([§1.2](#12-module-dependencies)).*
+
 ### 1.1 Layers inside the service
 
 ```
@@ -254,6 +261,12 @@ Imports `AvailabilityModule`.
 ---
 
 ## 3. Data flow
+
+![User-story flow: browse, book, the two checks, and what happens later](images/user-story-flow.webp)
+
+*The booking journey as a user sees it, with the scenario ids from
+[`scenarios.md`](scenarios.md) on each outcome. The sections below follow the
+same request through the code.*
 
 ### 3.1 Every request
 
