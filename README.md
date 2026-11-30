@@ -27,8 +27,8 @@ that carry alternatives, correlation ids, Prometheus metrics, an OpenAPI documen
 generated from the schemas that validate requests, a demo client and a committed
 concurrency proof.
 
-**241 tests**, all passing: 160 unit and property tests in about 400ms with no
-Docker, and 81 integration and concurrency tests against a real PostgreSQL.
+**243 tests**, all passing: 160 unit and property tests in about 400ms with no
+Docker, and 83 integration and concurrency tests against a real PostgreSQL.
 Lint and `tsc --noEmit` are clean.
 The badge is [`.github/workflows/ci.yml`](.github/workflows/ci.yml): it runs all
 four on every push and pull request, in that order, on the Node version in
@@ -44,8 +44,9 @@ including the 36-scenario test matrix and the cut lines, is
 
 Every one of those scenarios, the test that proves it, and captured transcripts
 of the headline ones running over HTTP:
-[`docs/scenarios.md`](docs/scenarios.md). It also records the one scenario the
-evidence does **not** support.
+[`docs/scenarios.md`](docs/scenarios.md). It also records the bug that writing it
+exposed — an idempotent retry that was refused whenever the original booking had
+taken the last technician and bay — and the two tests that now hold it down.
 
 ## Quick start
 

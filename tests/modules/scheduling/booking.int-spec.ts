@@ -304,6 +304,22 @@ describe('booking a service appointment', () => {
       expect(await countAppointments()).toBe(1);
     });
 
+    /**
+     * One EV technician and one EV bay, so the first booking leaves the planner
+     * nothing to offer. The retry must be answered from the key rather than
+     * planned again, because the planner cannot tell a retry from a rival.
+     */
+    it('replays although the booking took the last pair', async () => {
+      const request = command({ serviceTypeCode: 'EV_BATTERY_HEALTH' });
+
+      const first = await service.book(request);
+      const second = await service.book(request);
+
+      expect(second.replayed).toBe(true);
+      expect(second.appointment.id).toBe(first.appointment.id);
+      expect(await countAppointments()).toBe(1);
+    });
+
     it('refuses a key reused for a different request', async () => {
       const key = randomUUID();
       await service.book(command({ idempotencyKey: key }));
@@ -311,6 +327,18 @@ describe('booking a service appointment', () => {
       await expect(
         service.book(command({ idempotencyKey: key, desiredStart: at('11:00') })),
       ).rejects.toMatchObject({ code: 'idempotency-key-reused' });
+    });
+
+    // Same key, same now-full slot, a different car: a client bug, and saying
+    // "no technician" instead would send them looking in the wrong place.
+    it('calls out a reused key rather than the full slot it is asking about', async () => {
+      const key = randomUUID();
+      const first = { idempotencyKey: key, serviceTypeCode: 'EV_BATTERY_HEALTH' };
+      await service.book(command(first));
+
+      await expect(service.book(command({ ...first, vin: fx.vins[1] }))).rejects.toMatchObject({
+        code: 'idempotency-key-reused',
+      });
     });
 
     it('releases the key when the booking it guarded failed', async () => {

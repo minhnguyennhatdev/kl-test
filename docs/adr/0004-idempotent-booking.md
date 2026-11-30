@@ -37,9 +37,30 @@ claimed with `INSERT … ON CONFLICT DO NOTHING` on `idempotency_key`:
 A request fingerprint is stored alongside the key so that reusing a key with a
 different payload is an error rather than a silent replay.
 
+### Amendment, 2026-11-30 — the key is read before the pair is planned
+
+As first built, the claim above was the *only* place a key was looked at, and it
+sits inside the booking transaction — which the write path reaches only after it
+has planned a technician and a bay. When the original booking took the last pair
+for that slot, the retry was refused by the planner before the key was ever read,
+and the client got `409 no-qualified-technician` instead of its own booking back.
+A planner cannot tell a retry from a rival; only the key can.
+
+So `book()` now reads the key first, and answers from it when it is `COMPLETED`.
+The transactional claim is unchanged and still does the real work: an uncommitted
+claim is invisible to the earlier read, so simultaneous retries still meet at the
+unique index rather than at this lookup. The cost is one primary-key read per
+booking.
+
+This was found by [capturing the evidence](../scenarios.md) for the scenarios
+this project claims to handle, not by a test — the suite's fixture for E4 had
+spare capacity, so the replay path was always reachable in it.
+
 ## Consequences
 
-- Retries are safe, which in turn makes client-side timeouts safe.
+- Retries are safe, which in turn makes client-side timeouts safe — including a
+  retry of the booking that consumed the last technician and bay, which is the
+  case most worth protecting and the one that was wrong until the amendment above.
 - Keys accumulate and need a retention policy; out of scope here, noted as a
   scheduled cleanup.
 - The claim and the booking share one transaction, so a rolled-back booking also

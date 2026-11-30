@@ -81,6 +81,19 @@ export class BookingServiceImplement implements IBookingService {
       );
     }
 
+    const requestFingerprint = fingerprintOf(command);
+
+    // The key is claimed inside the booking transaction, which is what makes two
+    // simultaneous retries safe — but that claim is reached only once a pair has
+    // been planned. A retry of the booking that took the last pair would be
+    // refused by the planner first, and the planner cannot tell a retry from a
+    // rival, so a finished booking is answered before any planning happens.
+    const finished = await this.repository.findCompletedBooking(
+      command.idempotencyKey,
+      requestFingerprint,
+    );
+    if (finished) return { appointment: finished, replayed: true };
+
     const context = await this.repository.loadContext({
       dealershipId: command.dealershipId,
       vin: command.vin,
@@ -100,7 +113,7 @@ export class BookingServiceImplement implements IBookingService {
 
         const outcome = await this.repository.createAppointment({
           idempotencyKey: command.idempotencyKey,
-          requestFingerprint: fingerprintOf(command),
+          requestFingerprint,
           pairs: plan.pairs,
           dealershipId: command.dealershipId,
           customerId: context.customer.id,

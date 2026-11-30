@@ -5,8 +5,8 @@ proves it, and how to run that proof yourself. Nothing on this page is a claim
 without a command beside it, and every transcript below was captured from a
 running stack rather than written by hand.
 
-Captured on 2026-11-28 against `docker compose up --build` at commit `1db5a46`,
-with the seed the compose file loads.
+Captured on 2026-11-30 against `docker compose up --build`, with the seed the
+compose file loads.
 
 ---
 
@@ -21,23 +21,23 @@ npm run race    # the concurrency proof, over HTTP, against docker compose
 ```
  Test Files  14 passed (14)
       Tests  160 passed (160)
-   Duration  464ms
+   Duration  422ms
 ```
 
 ```
  Test Files  6 passed (6)
-      Tests  81 passed (81)
-   Duration  15.64s
+      Tests  83 passed (83)
+   Duration  15.41s
 ```
 
 ```
-  24 simultaneous bookings for 2026-11-30T08:00:00.000Z
+  24 simultaneous bookings for 2026-12-01T08:00:00.000Z
   availability says capacity is 4
 
   201 booked    4
   409 refused   20
                   20 × no-bay-available
-  wall clock    1603 ms
+  wall clock    1654 ms
 
   PASSED
     - winners matched the advertised capacity exactly
@@ -47,7 +47,7 @@ npm run race    # the concurrency proof, over HTTP, against docker compose
 
 `npm run lint` and `tsc --noEmit` are clean. CI runs all four on every push.
 
-### Where the 241 tests live
+### Where the 243 tests live
 
 | Suite | Tests | What it covers |
 |---|---|---|
@@ -55,7 +55,7 @@ npm run race    # the concurrency proof, over HTTP, against docker compose
 | `dtos/*.spec.ts` | 19 | the request and response contracts |
 | `openapi.document.spec.ts` | 7 | the generated contract, and that it has not drifted |
 | `range.spec.ts` | 3 | the `tstzrange` helpers |
-| `booking.int-spec.ts` | 25 | the write path |
+| `booking.int-spec.ts` | 27 | the write path |
 | `lifecycle.int-spec.ts` | 19 | cancel, reschedule, no-show, alternatives |
 | `availability.int-spec.ts` | 12 | the read path |
 | `appointment-constraints.int-spec.ts` | 12 | the invariant, in SQL, with no application code |
@@ -79,7 +79,7 @@ npm run race    # the concurrency proof, over HTTP, against docker compose
 | B1 | Technician free, no bay → `no-bay-available` | [`booking:208`](../tests/modules/scheduling/booking.int-spec.ts#L208) |
 | B2 | Bay free, no *qualified* technician → `no-qualified-technician` | [`booking:187`](../tests/modules/scheduling/booking.int-spec.ts#L187) |
 | B3 | Tail overlap: the start is free, the duration does not fit | [`time-slot:37`](../tests/modules/scheduling/domain/time-slot.spec.ts#L37) · [`constraints:75`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L75) |
-| B4 ★ | N concurrent requests for the last slot → one row | [`constraints:211`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L211) twelve inserts, eleven `23P01` · [`booking:329`](../tests/modules/scheduling/booking.int-spec.ts#L329) · [`scripts/race.ts`](../scripts/race.ts) |
+| B4 ★ | N concurrent requests for the last slot → one row | [`constraints:211`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L211) twelve inserts, eleven `23P01` · [`booking:357`](../tests/modules/scheduling/booking.int-spec.ts#L357) · [`scripts/race.ts`](../scripts/race.ts) |
 | B5 | Greedy assignment falsely rejects a feasible pair | [`lifecycle:381`](../tests/modules/scheduling/lifecycle.int-spec.ts#L381) — a test that **documents a known limitation** |
 | B6 | A turnaround buffer rejects a literally adjacent booking | [`time-slot:78`](../tests/modules/scheduling/domain/time-slot.spec.ts#L78) · [`booking-policy:35`](../tests/modules/scheduling/domain/booking-policy.spec.ts#L35) · [`constraints:119`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L119) |
 | B7 | A skill nobody holds is permanent, not "try later" | [`booking:218`](../tests/modules/scheduling/booking.int-spec.ts#L218) skill · [`booking:224`](../tests/modules/scheduling/booking.int-spec.ts#L224) equipment |
@@ -99,15 +99,15 @@ npm run race    # the concurrency proof, over HTTP, against docker compose
 | E1 | Unknown VIN, or a vehicle this dealership does not hold | [`booking:232`](../tests/modules/scheduling/booking.int-spec.ts#L232) · [`booking:238`](../tests/modules/scheduling/booking.int-spec.ts#L238) without admitting it exists |
 | E2 | A service type this dealership does not offer | [`booking:244`](../tests/modules/scheduling/booking.int-spec.ts#L244) |
 | E3 | The same vehicle in two places → the database refuses | [`constraints:104`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L104) · [`booking:278`](../tests/modules/scheduling/booking.int-spec.ts#L278) |
-| E4 ★ | A duplicate submit replays and creates nothing | [`booking:294`](../tests/modules/scheduling/booking.int-spec.ts#L294) three tests — **partially; see §4** |
+| E4 ★ | A duplicate submit replays and creates nothing | [`booking:294`](../tests/modules/scheduling/booking.int-spec.ts#L294) five tests, including the retry of a booking that took the last pair — see §4 |
 | E5 | Malformed input, every problem reported at once | [`time-slot:51`](../tests/modules/scheduling/domain/time-slot.spec.ts#L51) · [`book-appointment.dto:33`](../tests/modules/scheduling/dtos/book-appointment.dto.spec.ts#L33) |
 | F1 | Technician sickness | shares F2's blackout path; bulk reassignment is out of scope |
 | F2 | A bay blackout behaves exactly like a booking | [`availability:143`](../tests/modules/scheduling/availability.int-spec.ts#L143) removes the starts it covers, and no others |
 | F3 | Dealer A cannot read or book dealer B | [`availability:225`](../tests/modules/scheduling/availability.int-spec.ts#L225) · [`booking:250`](../tests/modules/scheduling/booking.int-spec.ts#L250) · [`lifecycle:153`](../tests/modules/scheduling/lifecycle.int-spec.ts#L153) · [`lifecycle:313`](../tests/modules/scheduling/lifecycle.int-spec.ts#L313) |
 | F4 | A week × 12 bays × 20 technicians stays cheap | cut, and replaced by [`availability:201`](../tests/modules/scheduling/availability.int-spec.ts#L201) costs the same for a week as for an hour |
 | G1 | A failure mid-booking leaves no row and emits no event | [`booking:103`](../tests/modules/scheduling/booking.int-spec.ts#L103) no row, no event, no claimed key |
-| G2 | A conflict on candidate #1 does not poison the transaction | [`booking:404`](../tests/modules/scheduling/booking.int-spec.ts#L404) books the next pair in the same transaction |
-| G3 | Stale availability offering a gone slot fails cleanly | [`booking:379`](../tests/modules/scheduling/booking.int-spec.ts#L379) |
+| G2 | A conflict on candidate #1 does not poison the transaction | [`booking:432`](../tests/modules/scheduling/booking.int-spec.ts#L432) books the next pair in the same transaction |
+| G3 | Stale availability offering a gone slot fails cleanly | [`booking:407`](../tests/modules/scheduling/booking.int-spec.ts#L407) |
 | G4 | Two bookings reaching for each other's resources deadlock | [`constraints:243`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L243) the loser retries |
 | — | Property: no two accepted bookings for one resource overlap | [`time-slot.property.spec.ts`](../tests/modules/scheduling/domain/time-slot.property.spec.ts) |
 | ASM-1 | A preferred technician is a hint, never a guarantee | [`assignment-strategy:24`](../tests/modules/scheduling/domain/assignment-strategy.spec.ts#L24) · [`booking:160`](../tests/modules/scheduling/booking.int-spec.ts#L160) · [`booking:176`](../tests/modules/scheduling/booking.int-spec.ts#L176) never over qualification |
@@ -264,46 +264,67 @@ spike in `lead-time-violation` are different pages at three in the morning.
 
 ---
 
-## 4 · Where the evidence does not support the claim
+## 4 · What capturing this found
 
-### E4 · a retry is replayed only while a free pair still exists
+Writing this page broke E4. The scenario had a passing test and an ADR saying
+retries were safe; running it against a live stack said otherwise.
 
-Both halves of this were captured in the same session. With a service several
-technicians can do:
+### What it did
 
-```
-POST /appointments  INTERIM_SERVICE 2026-12-09T14:00Z   ->  201  {"id":"9828d942-…","status":"CONFIRMED"}
-POST /appointments  the same key, the same body         ->  200  {"id":"9828d942-…","status":"CONFIRMED"}
-POST /appointments  the same key, a different body      ->  422  {"type":"idempotency-key-reused"}
-```
-
-With a service exactly one technician and one bay can do — the booking has taken
-the last pair:
+With a service several technicians can do, a retry replayed correctly. With
+`EV_BATTERY_HEALTH` — one qualified technician, one capable bay, so the booking
+took the last pair — the client got someone else's answer:
 
 ```
 POST /appointments  EV_BATTERY_HEALTH 2026-12-09T08:00Z ->  201  {"id":"acaf65ca-…","status":"CONFIRMED"}
 POST /appointments  the same key, the same body         ->  409  {"type":"no-qualified-technician"}
 ```
 
-The second retry should have replayed the first response. It did not, because
-`book()` plans a technician–bay pair *before* anything reads the idempotency
-table: `planSlot` runs first, and the key is claimed and replayed inside
-`createAppointment`
-([`booking-service.implement.ts:95`](../src/modules/scheduling/implements/booking-service.implement.ts#L95),
-[`appointment-repository.implement.ts:653`](../src/modules/scheduling/implements/appointment-repository.implement.ts#L653)).
-When the original booking consumed the last pair, the planner refuses before the
-key is ever looked at — and the planner cannot tell a retry from a rival.
+`book()` planned a technician–bay pair *before* anything read the idempotency
+table: the key was claimed and replayed inside `createAppointment`, which the
+planner stands in front of. When the original booking consumed the last pair the
+planner refused the retry first — and a planner cannot tell a retry from a rival.
+Only the key can.
 
-[ADR 0004](adr/0004-idempotent-booking.md) says retries are safe, and the test at
-[`booking:295`](../tests/modules/scheduling/booking.int-spec.ts#L295) passes.
-Both are true of the multi-resource case only: that fixture has spare capacity,
-so planning succeeds and the replay is reached. The single-resource case —
-a double-clicked button on a specialist job, which is precisely what idempotency
-is for — is uncovered by the suite and broken in the service.
+The test at [`booking:295`](../tests/modules/scheduling/booking.int-spec.ts#L295)
+passed throughout, because its fixture has spare capacity and the replay path was
+always reachable in it. A double-clicked button on a specialist job — the case
+idempotency exists for — was the case that did not work.
 
-The fix is a read of the key before planning; the transactional claim inside the
-booking stays exactly as it is. It is not applied here, so that this page
-describes the code as it stands.
+### What it does now
+
+`book()` reads the key before it plans anything and answers from it when the key
+is `COMPLETED`
+([`booking-service.implement.ts:91`](../src/modules/scheduling/implements/booking-service.implement.ts#L91)).
+The transactional claim is untouched and still does the real work: an uncommitted
+claim is invisible to that read, so two simultaneous retries still meet at the
+unique index rather than at the lookup. One primary-key read per booking buys it.
+
+```
+POST /appointments  EV_BATTERY_HEALTH 2026-12-09T08:00Z ->  201  {"id":"45f7052a-…","status":"CONFIRMED"}
+POST /appointments  the same key, the same body         ->  200  {"id":"45f7052a-…","status":"CONFIRMED"}
+POST /appointments  the same key, a different car       ->  422  {"type":"idempotency-key-reused"}
+POST /appointments  a fresh key, the same full slot     ->  409  {"type":"no-qualified-technician"}
+```
+
+The last line is the point of the other three: a genuine rival for a full slot is
+still refused exactly as before. The fix recognises retries, it does not swallow
+conflicts.
+
+Two tests now cover it, and both fail if the lookup is removed —
+[`booking:312`](../tests/modules/scheduling/booking.int-spec.ts#L312) replays
+although the booking took the last pair, and
+[`booking:334`](../tests/modules/scheduling/booking.int-spec.ts#L334) keeps a
+reused key an `idempotency-key-reused` rather than letting the full slot answer
+for it. [ADR 0004](adr/0004-idempotent-booking.md) carries the amendment.
+
+### Why the suite missed it
+
+The matrix in [`build-plan.md`](build-plan.md#5-test-matrix) sets the gate: no
+rule is accepted until a test exists that fails when the rule is removed. E4's
+test met that gate — delete the idempotency table and it goes red. What it did
+not do is vary the *resource pressure* around the rule, and that was the axis the
+bug lived on. A fixture chosen for comfort tests the comfortable case.
 
 ---
 

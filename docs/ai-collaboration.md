@@ -391,3 +391,48 @@ No test would have caught it; the API response was correct. Opening the page and
 reading it did. The fix formats in the zone the API returns and labels the column
 with it, which is also just a better demo: the workshop's clock is the one that
 matters.
+
+---
+
+## 2026-11-30 · Writing the evidence down broke a scenario
+
+The task was documentation: map every scenario in the test matrix to the test
+that proves it, and capture the headline ones running over HTTP so a reviewer
+does not have to take the table on trust. `docs/scenarios.md`.
+
+Transcribing E4 — a duplicate submit replays and creates nothing — I ran it twice
+against the live stack, once on `INTERIM_SERVICE` and once on
+`EV_BATTERY_HEALTH`. The first replayed. The second returned `409
+no-qualified-technician`: the retry was handed the answer meant for a rival.
+
+The cause is an ordering one. `book()` plans a technician–bay pair before
+anything reads the idempotency table, because the key is claimed inside the
+booking transaction and the transaction needs a pair to insert. When the original
+booking took the last pair, the planner refused the retry before the key was ever
+looked at — and a planner cannot tell a retry from a rival.
+
+**What makes this worth writing down is what did *not* catch it.** The E4 test
+passed. It meets the gate this project set itself: delete the idempotency table
+and it goes red. ADR 0004 asserts that retries are safe, in so many words. Both
+were written by me, and both were true of the case the fixture happens to
+describe — `INTERIM_SERVICE`, two general technicians, spare capacity. The axis
+the bug lived on was *resource pressure*, and nothing varied it. A fixture chosen
+for comfort tests the comfortable case, and a test and an ADR written in the same
+sitting as the code inherit the same blind spot — which is the same lesson as the
+`z.uuid()` entry near the top of this log, arriving by a different route.
+
+What found it was transcribing a claim into a terminal. Not a new test, not a
+review pass: writing down "this scenario is proved" and then typing the two
+requests out.
+
+I wrote both regression tests before the fix and watched them fail, then added a
+read of the key ahead of planning. The transactional claim is untouched — an
+uncommitted claim is invisible to the earlier read, so simultaneous retries still
+meet at the unique index. One primary-key read per booking.
+
+The documentation task also happened to be the first thing that exercised the
+API's *shape* rather than its behaviour, which is probably not a coincidence:
+`jq '.alternatives[].start'` printed nulls because the field is `startsAt`, and
+the cancel response has no `cancelledAt` because it returns the appointment.
+Neither is a bug. Both are evidence that nobody had read the responses out loud
+before.

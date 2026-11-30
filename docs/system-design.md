@@ -265,6 +265,7 @@ service advisor says out loud.
 POST /appointments
   │
   ├─ scope check ─────────────── 403 if booking into another dealership
+  ├─ finished key? ───────────── 200 the original booking · 422 that key, another request
   ├─ load context ───────────── 404 unknown dealership / vehicle, 422 service not offered
   ├─ policy ──────────────────── 422 past, lead time, horizon, multi-day
   ├─ opening hours ───────────── 422 closed, or the job overruns closing
@@ -281,7 +282,7 @@ POST /appointments
      ◄───────────────────────────────────────────────────────────── ┘
 ```
 
-Four details that are not obvious, each of which cost something to learn:
+Five details that are not obvious, each of which cost something to learn:
 
 - **`SAVEPOINT` per attempt.** In Postgres a constraint violation aborts the whole
   transaction; without a savepoint the second candidate dies with `25P02` and the
@@ -291,6 +292,12 @@ Four details that are not obvious, each of which cost something to learn:
   rolled-back booking releases its key, and a concurrent duplicate blocks on the
   unique index rather than racing. `@nestjs/idempotency` keeps keys in its own
   store and therefore cannot do this.
+- **A finished key is read before any of that**, because the claim sits behind
+  candidate resolution and a retry of the booking that took the last pair would
+  otherwise be refused by the planner — which cannot tell a retry from a rival.
+  The earlier read cannot see an uncommitted claim, so it takes nothing away from
+  the paragraph above. Found by [capturing the evidence](scenarios.md#4--what-capturing-this-found),
+  not by a test.
 - **Running out of pairs must roll back**, not return. Returning commits the
   transaction — and with it the claimed key — so the caller's own legitimate retry
   would be refused for ever as "already in flight".

@@ -96,6 +96,19 @@ const PAIR_FAILURES: ReadonlySet<string> = new Set([
  */
 class CandidatesExhausted extends Error {}
 
+/**
+ * Replaying a key that was first used for something else would hide a client
+ * bug rather than protect against one.
+ */
+function assertSameRequest(stored: string, incoming: string, idempotencyKey: string): void {
+  if (stored === incoming) return;
+  throw new DomainError(
+    DOMAIN_ERROR.IDEMPOTENCY_KEY_REUSED,
+    'This Idempotency-Key was already used for a different request',
+    { idempotencyKey },
+  );
+}
+
 @Injectable()
 export class AppointmentRepositoryImplement implements IAppointmentRepository {
   private readonly logger = new Logger(AppointmentRepositoryImplement.name);
@@ -322,6 +335,28 @@ export class AppointmentRepositoryImplement implements IAppointmentRepository {
           .map((row) => ({ id: row.id, loadCount: row.load_count })),
       },
     };
+  }
+
+  /**
+   * A claim that has not committed is invisible here, so an in-flight key reads
+   * as absent and is left to `createAppointment`, which blocks on it rather than
+   * guessing. Only a finished booking is answered from this far out.
+   */
+  async findCompletedBooking(
+    idempotencyKey: string,
+    requestFingerprint: string,
+  ): Promise<AppointmentView | undefined> {
+    const existing = await this.db
+      .selectFrom('idempotency_key')
+      .select(['request_fingerprint', 'state', 'response_body'])
+      .where('key', '=', idempotencyKey)
+      .executeTakeFirst();
+
+    if (!existing) return undefined;
+    assertSameRequest(existing.request_fingerprint, requestFingerprint, idempotencyKey);
+    if (existing.state !== 'COMPLETED' || !existing.response_body) return undefined;
+
+    return existing.response_body as AppointmentView;
   }
 
   /**
@@ -660,13 +695,11 @@ export class AppointmentRepositoryImplement implements IAppointmentRepository {
       .where('key', '=', input.idempotencyKey)
       .executeTakeFirstOrThrow();
 
-    if (existing.request_fingerprint !== input.requestFingerprint) {
-      throw new DomainError(
-        DOMAIN_ERROR.IDEMPOTENCY_KEY_REUSED,
-        'This Idempotency-Key was already used for a different request',
-        { idempotencyKey: input.idempotencyKey },
-      );
-    }
+    assertSameRequest(
+      existing.request_fingerprint,
+      input.requestFingerprint,
+      input.idempotencyKey,
+    );
 
     if (existing.state !== 'COMPLETED' || !existing.response_body) {
       throw new DomainError(

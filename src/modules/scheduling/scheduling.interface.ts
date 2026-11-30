@@ -204,6 +204,16 @@ export interface IAppointmentRepository {
 
   findCandidates(input: FindCandidatesInput): Promise<CandidatePools>;
 
+  /**
+   * The response a completed Idempotency-Key is holding, if it is holding one.
+   * Separate from the claim inside `createAppointment` because a retry has to be
+   * recognised before a technician and a bay are planned for it.
+   */
+  findCompletedBooking(
+    idempotencyKey: string,
+    requestFingerprint: string,
+  ): Promise<AppointmentView | undefined>;
+
   createAppointment(input: CreateAppointmentInput): Promise<CreateAppointmentOutcome>;
 
   reschedule(input: RescheduleAppointmentInput): Promise<RescheduleAppointmentOutcome>;
