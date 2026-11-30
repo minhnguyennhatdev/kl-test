@@ -192,6 +192,123 @@ The constraints have these consequences:
 - **Skills and capabilities** are `text[]` with GIN indexes, and qualification is
   set containment (`@>`).
 
+### 2.4 Core tables
+
+The tables the booking logic reads and writes, from `migrations/`. Every table
+also has an `id` (uuid primary key) and most have `created_at`; those are left
+out below. Customer, vehicle and the audit trail are listed briefly at the end.
+
+```
+dealership ─┬─ opening_hours / opening_exception      when the workshop is open
+            ├─ service_type                           what job, how long, what it needs
+            ├─ technician ─┬─ technician_shift        who, and when they work
+            │              └─ resource_blackout       when they can't
+            ├─ service_bay ── resource_blackout       which ramp, and when it's out
+            └─ appointment ── idempotency_key         the booking, and its retry guard
+```
+
+**`dealership`**: one service department, and the settings every booking there follows.
+
+| Column | What it is for |
+|---|---|
+| `name` | Display name. |
+| `timezone` | The IANA zone (e.g. `Europe/London`). Opening hours are local wall-clock times; this turns them into the UTC instants everything else is stored in. |
+| `turnaround_buffer_minutes` | The gap held after every job before its technician and bay can start the next one (ASM-11). Default 0. |
+
+**`opening_hours`**: the weekly timetable.
+
+| Column | What it is for |
+|---|---|
+| `dealership_id` | Whose timetable. |
+| `weekday` | ISO day, 1 = Monday. |
+| `opens` / `closes` | Local times. Two rows on one day make a lunch break; a job must fit inside one row. |
+
+**`opening_exception`**: one-off dates that override the timetable.
+
+| Column | What it is for |
+|---|---|
+| `on_date` | The local date it applies to. One per dealership per date. |
+| `is_closed` | `true` for a bank holiday: no bookings that day. |
+| `opens` / `closes` | Different hours for that day, when not closed. |
+| `reason` | Why, for the people reading it. |
+
+**`service_type`**: a job the dealership offers.
+
+| Column | What it is for |
+|---|---|
+| `code` | The stable name a client books by (e.g. `FULL_SERVICE`), unique per dealership. |
+| `name` | Display name. |
+| `duration_minutes` | How long the job takes (ASM-5). Sets the length of the booking. |
+| `required_skills` | Skills a technician must have *all* of to do it (ASM-8). |
+| `required_capabilities` | Equipment a bay must have all of, such as `EV_CHARGER` or `ALIGNMENT_RIG`. |
+
+**`technician`**: a person who can be assigned.
+
+| Column | What it is for |
+|---|---|
+| `dealership_id` | Where they work. |
+| `full_name` | Display name. |
+| `skills` | What they're qualified for, matched against `required_skills` by set containment (`@>`, GIN-indexed). |
+
+**`service_bay`**: a ramp or workspace that can be assigned.
+
+| Column | What it is for |
+|---|---|
+| `dealership_id` | Where it is. |
+| `name` | Display name, unique per dealership. |
+| `capabilities` | Equipment it has, matched against `required_capabilities`. |
+
+**`technician_shift`**: when a technician is at work, as concrete time ranges rather than a recurring rule.
+
+| Column | What it is for |
+|---|---|
+| `technician_id` | Whose shift. |
+| `slot` | The shift as a half-open UTC range. A booking must sit inside one. Shifts for one technician can't overlap. |
+
+**`resource_blackout`**: time a technician or bay can't be used: sickness, holiday, maintenance.
+
+| Column | What it is for |
+|---|---|
+| `technician_id` / `service_bay_id` | Which resource. Exactly one is set. |
+| `slot` | The unavailable range, same type as an appointment's, so availability checks both the same way. |
+| `reason` | Why, for the people reading it. |
+
+**`appointment`**: the booking itself. R3's "confirmed appointment record".
+
+| Column | What it is for |
+|---|---|
+| `dealership_id` | Which dealership. Every read is scoped by it. |
+| `customer_id` | Who the booking is for. |
+| `vehicle_id` | Which car. Also the third no-overlap rule: one car can't be in two places. |
+| `service_type_id` | Which job. Its duration and requirements were used to plan the booking. |
+| `technician_id` | The technician the system assigned. |
+| `service_bay_id` | The bay the system assigned. |
+| `service_starts_at` / `service_ends_at` | The time the customer is told. |
+| `slot` | The time the technician, bay and car are actually held: the service time plus the turnaround buffer, half-open `[start, end)`. **The three exclusion constraints in §2.3 run on this column.** |
+| `status` | `CONFIRMED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED` or `NO_SHOW`. Only `CANCELLED` frees the slot. |
+| `notes` | Free text from the advisor. |
+| `updated_at` | Last change, kept by a trigger so no code path can forget it. |
+
+**`idempotency_key`**: makes "Book" safe to send twice (US-9).
+
+| Column | What it is for |
+|---|---|
+| `key` | The client's `Idempotency-Key` header. Claimed inside the booking transaction, so only one request can own it. |
+| `request_fingerprint` | A hash of the request body. The same key with a different body is refused with `422`. |
+| `state` | `IN_FLIGHT` while the first request runs, `COMPLETED` once it has an answer. |
+| `response_status` / `response_body` | The stored answer, returned as-is to a retry. |
+| `appointment_id` | The booking this key created. |
+| `completed_at` | When the answer was stored. |
+
+The rest, briefly:
+
+| Table | What it is for |
+|---|---|
+| `customer` | Name and contact details of the vehicle's owner. |
+| `vehicle` | `vin` (globally unique, so a car exists once across dealerships), make, model, year, and its `customer_id`. A booking looks the car up by VIN. |
+| `appointment_event` | Append-only audit trail: `event_type`, `payload`, `actor`, `occurred_at` for every booking, move and cancellation. |
+| `outbox` | Messages such as `appointment.confirmed` (`topic`, `payload`), written in the booking transaction so nothing is announced for a booking that rolled back. `published_at` is for a relay that is out of scope. |
+
 ---
 
 ## 3. Data flow
