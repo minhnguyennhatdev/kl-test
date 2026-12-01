@@ -274,22 +274,42 @@ rule found the most important bug of the whole build.
 
 [`scenarios.md`](scenarios.md) maps each scenario to its test and captures the
 headline ones over HTTP. Transcribing E4, "a duplicate submit replays and creates
-nothing", I ran it against the live stack twice. On `INTERIM_SERVICE` it replayed.
-On `EV_BATTERY_HEALTH`, which has a single qualified technician, the retry got
-`409 no-qualified-technician`: the answer meant for a rival.
+nothing", meant running it against the live stack twice. On `INTERIM_SERVICE` it
+replayed: `201`, then `200` carrying the same appointment id. On
+`EV_BATTERY_HEALTH`, which has one qualified technician and one capable bay, the
+same two requests gave `201`, then `409 no-qualified-technician` — the answer
+meant for a rival.
 
-`book()` planned a technician and bay before reading the idempotency key. If the
-original booking took the last pair, the planner refused the retry before the key
-was ever looked at. The E4 test passed, and it met this project's own gate. It
-just used a fixture with spare capacity, and ADR 0004, written in the same sitting,
-shared that blind spot. Regression tests were written first and watched failing,
-then the key is now read before planning.
+`book()` planned a technician and a bay before anything read the idempotency key,
+because the key is claimed *inside* the booking transaction and that transaction
+needs a pair to insert. When the original booking took the last pair, the planner
+refused the retry before the key was ever looked at, and a planner cannot tell a
+retry from a rival. The E4 test passed throughout and met this project's own gate.
+It simply used a fixture with spare capacity, and
+[ADR 0004](adr/0004-idempotent-booking.md), written in the same sitting, shared
+that blind spot: the axis the bug lived on was resource pressure, and nothing
+varied it.
+
+Two regression tests were written first and watched failing. The fix reads a
+completed key before planning and answers from it. The transactional claim is
+deliberately untouched, because it is still what makes two *simultaneous* retries
+safe — an uncommitted claim is invisible to the earlier read, so duplicates meet
+at the unique index exactly as they did. The check that matters most sits beside
+the others in the transcript: a rival arriving with a *fresh* key is still refused
+as it always was. That is what says the fix recognises retries rather than
+swallowing conflicts.
 
 ### Smaller corrections, all from checking rather than trusting
 
 - **The harness showed the wrong time.** An 08:00 Reading slot rendered as 15:00,
   because the browser formatted it in its own zone. The API was right, so no test
   could see it; opening the page did.
+- **A demo that could not be performed.** The video script's 409 beat had one
+  client book a slot and then lose the race to itself, on the premise that a
+  booked slot vanishes from the list it is reading. It does not — the grid lists a
+  full slot at capacity 0 — so the beat became a two-client race, with a `curl`
+  taking the slot behind the harness's back. Found by running the script's own
+  steps against a live stack instead of reading them.
 - **Example values were checked against the seed.** A drafted column description
   used `OIL_CHANGE` as an example service code. The seed has no such code, so it
   became `FULL_SERVICE`.
