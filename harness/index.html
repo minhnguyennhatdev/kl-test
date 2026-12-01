@@ -103,12 +103,12 @@
             <input id="date" type="date" />
           </div>
           <div>
-            <label for="vin">Vehicle (VIN)</label>
-            <select id="vin">
-              <option value="WVWZZZ1KZAW000001">WVWZZZ1KZAW000001 — VW Golf</option>
-              <option value="WF0XXXTTGXKA00002">WF0XXXTTGXKA00002 — Ford Transit</option>
-              <option value="KMHC851HFNU000003">KMHC851HFNU000003 — Hyundai Ioniq</option>
-              <option value="W0LXXXBEN00000004">W0LXXXBEN00000004 — Vauxhall Corsa</option>
+            <label for="vehicle">Vehicle</label>
+            <select id="vehicle">
+              <option value="51111111-0000-0000-0000-000000000001">VW Golf — Margaret Hale</option>
+              <option value="51111111-0000-0000-0000-000000000002">Ford Transit — Margaret Hale</option>
+              <option value="51111111-0000-0000-0000-000000000003">Hyundai Ioniq 5 — Kwame Osei</option>
+              <option value="51111111-0000-0000-0000-000000000004">Vauxhall Corsa — Elena Novak</option>
             </select>
           </div>
           <button id="find">Find slots</button>
@@ -227,7 +227,7 @@
           headers: { 'idempotency-key': crypto.randomUUID() },
           body: JSON.stringify({
             dealershipId: dealership(),
-            vin: $('vin').value,
+            vehicleId: $('vehicle').value,
             serviceTypeCode: $('service').value,
             desiredStart,
           }),
@@ -277,7 +277,7 @@
                 .map(
                   (a) => `<tr class="${a.status === 'CANCELLED' ? 'gone' : ''}">
                     <td>${time(a.serviceStartsAt)}</td>
-                    <td>${a.vehicle.vin}</td>
+                    <td>${a.vehicle.make} ${a.vehicle.model}</td>
                     <td>${a.serviceType.name}</td>
                     <td>${a.technician.fullName}</td>
                     <td>${a.serviceBay.name}</td>

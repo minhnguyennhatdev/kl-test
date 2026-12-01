@@ -44,7 +44,7 @@ describe('the appointment lifecycle', () => {
   const command = (overrides: Partial<BookAppointmentCommand> = {}): BookAppointmentCommand => ({
     idempotencyKey: randomUUID(),
     dealershipId: fx.dealershipId,
-    vin: fx.vins[0],
+    vehicleId: fx.vehicleIds[0],
     serviceTypeCode: 'INTERIM_SERVICE',
     desiredStart: at('09:00'),
     ...overrides,
@@ -55,14 +55,14 @@ describe('the appointment lifecycle', () => {
     await occupy(db.pool, fx, {
       technicianId: fx.technicians.dave,
       serviceBayId: fx.bays.one,
-      vin: fx.vins[1],
+      vehicleId: fx.vehicleIds[1],
       from: at('09:00'),
       to: at('10:00'),
     });
     await occupy(db.pool, fx, {
       technicianId: fx.technicians.priya,
       serviceBayId: fx.bays.two,
-      vin: fx.vins[2],
+      vehicleId: fx.vehicleIds[2],
       from: at('09:00'),
       to: at('10:00'),
     });
@@ -221,7 +221,9 @@ describe('the appointment lifecycle', () => {
       const { appointment } = await service.book(command({ desiredStart: at('09:00') }));
       await move(appointment.id, at('14:00'));
 
-      const second = await service.book(command({ vin: fx.vins[1], desiredStart: at('09:00') }));
+      const second = await service.book(
+        command({ vehicleId: fx.vehicleIds[1], desiredStart: at('09:00') }),
+      );
 
       expect(second.appointment.serviceStartsAt).toBe(at('09:00').toISOString());
     });
@@ -247,14 +249,14 @@ describe('the appointment lifecycle', () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[1],
+        vehicleId: fx.vehicleIds[1],
         from: at('14:00'),
         to: at('15:00'),
       });
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.priya,
         serviceBayId: fx.bays.two,
-        vin: fx.vins[2],
+        vehicleId: fx.vehicleIds[2],
         from: at('14:00'),
         to: at('15:00'),
       });
@@ -280,7 +282,7 @@ describe('the appointment lifecycle', () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[1],
+        vehicleId: fx.vehicleIds[1],
         from: at('14:00'),
         to: at('15:00'),
       });
@@ -359,30 +361,24 @@ describe('the appointment lifecycle', () => {
    * a worthwhile change and not one to make silently.
    */
   describe('B5 · the known limitation', () => {
-    const inputFor = async (pairs: ReturnType<typeof candidatePairs>) => {
-      const { rows } = await db.pool.query<{ id: string }>(
-        'SELECT id FROM vehicle WHERE vin = $1',
-        [fx.vins[3]],
-      );
-      return {
-        idempotencyKey: randomUUID(),
-        requestFingerprint: 'fingerprint',
-        pairs,
-        dealershipId: fx.dealershipId,
-        customerId: fx.customerId,
-        vehicleId: rows[0].id,
-        serviceTypeId: fx.serviceTypes.interim,
-        serviceStartsAt: at('09:00'),
-        serviceEndsAt: at('10:00'),
-        blockingRange: halfOpenRange(at('09:00'), at('10:00')),
-      };
-    };
+    const inputFor = (pairs: ReturnType<typeof candidatePairs>) => ({
+      idempotencyKey: randomUUID(),
+      requestFingerprint: 'fingerprint',
+      pairs,
+      dealershipId: fx.dealershipId,
+      customerId: fx.customerId,
+      vehicleId: fx.vehicleIds[3],
+      serviceTypeId: fx.serviceTypes.interim,
+      serviceStartsAt: at('09:00'),
+      serviceEndsAt: at('10:00'),
+      blockingRange: halfOpenRange(at('09:00'), at('10:00')),
+    });
 
     it('gives up although a pair beyond the cap would have worked', async () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[1],
+        vehicleId: fx.vehicleIds[1],
         from: at('09:00'),
         to: at('10:00'),
       });
@@ -397,14 +393,14 @@ describe('the appointment lifecycle', () => {
       ];
 
       const capped = await repository.createAppointment(
-        await inputFor(candidatePairs(technicians, bays, 1)),
+        inputFor(candidatePairs(technicians, bays, 1)),
       );
       expect(capped.kind).toBe('exhausted');
 
       // The same request with the cap lifted finds Priya in Bay 2 immediately,
       // which is what the capped attempt failed to reach.
       const uncapped = await repository.createAppointment(
-        await inputFor(candidatePairs(technicians, bays, 8)),
+        inputFor(candidatePairs(technicians, bays, 8)),
       );
       expect(uncapped.kind).toBe('created');
     });

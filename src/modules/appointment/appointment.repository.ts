@@ -51,7 +51,6 @@ interface CandidateRow {
 
 interface VehicleRow {
   vehicle_id: string;
-  vin: string;
   make: string;
   model: string;
   customer_id: string;
@@ -169,25 +168,24 @@ export class AppointmentRepository {
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
   /**
-   * E1. An unknown VIN and a VIN belonging to another dealership's customer are
+   * E1. An unknown vehicle and a vehicle belonging to another dealership's customer are
    * the same answer to the caller: not a vehicle you can book here. Both come
    * back as `undefined`, so neither leaks which one it was.
    */
   async loadVehicleOwner(input: {
     dealershipId: string;
-    vin: string;
+    vehicleId: string;
   }): Promise<VehicleOwner | undefined> {
     const vehicle = await this.dataSource
       .createQueryBuilder(VehicleEntity, 'v')
       .innerJoin(CustomerEntity, 'c', 'c.id = v.customerId')
       .select('v.id', 'vehicle_id')
-      .addSelect('v.vin', 'vin')
       .addSelect('v.make', 'make')
       .addSelect('v.model', 'model')
       .addSelect('c.id', 'customer_id')
       .addSelect('c.fullName', 'customer_name')
       .addSelect('c.dealershipId', 'customer_dealership_id')
-      .where('v.vin = :vin', { vin: input.vin })
+      .where('v.id = :vehicleId', { vehicleId: input.vehicleId })
       .getRawOne<VehicleRow>();
 
     if (!vehicle || vehicle.customer_dealership_id !== input.dealershipId) return undefined;
@@ -195,7 +193,6 @@ export class AppointmentRepository {
     return {
       vehicle: {
         id: vehicle.vehicle_id,
-        vin: vehicle.vin,
         make: vehicle.make,
         model: vehicle.model,
       },
@@ -616,7 +613,9 @@ export class AppointmentRepository {
     if (filter.technicianId) {
       matching.andWhere('a.technicianId = :technicianId', { technicianId: filter.technicianId });
     }
-    if (filter.vin) matching.andWhere('v.vin = :vin', { vin: filter.vin });
+    if (filter.vehicleId) {
+      matching.andWhere('a.vehicleId = :vehicleId', { vehicleId: filter.vehicleId });
+    }
 
     const [rows, total] = await Promise.all([
       selectingView(matching.clone())
@@ -810,7 +809,6 @@ function selectingView(
     .addSelect('c.id', 'customer_id')
     .addSelect('c.fullName', 'customer_name')
     .addSelect('v.id', 'vehicle_id')
-    .addSelect('v.vin', 'vin')
     .addSelect('v.make', 'make')
     .addSelect('v.model', 'model')
     .addSelect('st.code', 'service_type_code')

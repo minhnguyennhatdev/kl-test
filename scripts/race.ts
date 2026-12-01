@@ -64,20 +64,18 @@ async function findSlot(dealershipId: string): Promise<Slot> {
 }
 
 async function createRaceVehicles(customerId: string, count: number): Promise<string[]> {
-  const vins: string[] = [];
+  const vehicleIds: string[] = [];
   for (let index = 0; index < count; index += 1) {
-    const vin = `RACE${String(index).padStart(12, '0')}`;
-    await pool.query(
-      `INSERT INTO vehicle (vin, customer_id, make, model) VALUES ($1,$2,$3,$4)
-       ON CONFLICT (vin) DO NOTHING`,
-      [vin, customerId, 'Test', 'Racer'],
+    const created = await one<{ id: string }>(
+      'INSERT INTO vehicle (customer_id, make, model) VALUES ($1,$2,$3) RETURNING id',
+      [customerId, 'Test', `Racer ${index + 1}`],
     );
-    vins.push(vin);
+    vehicleIds.push(created.id);
   }
-  return vins;
+  return vehicleIds;
 }
 
-async function book(dealershipId: string, vin: string, startsAt: string) {
+async function book(dealershipId: string, vehicleId: string, startsAt: string) {
   const response = await fetch(`${BASE}/${config.PREFIX}/appointments`, {
     method: 'POST',
     headers: {
@@ -87,7 +85,7 @@ async function book(dealershipId: string, vin: string, startsAt: string) {
     },
     body: JSON.stringify({
       dealershipId,
-      vin,
+      vehicleId,
       serviceTypeCode: SERVICE_TYPE,
       desiredStart: startsAt,
     }),
@@ -96,7 +94,7 @@ async function book(dealershipId: string, vin: string, startsAt: string) {
   return { status: response.status, id: body.id, type: body.type };
 }
 
-async function cleanUp(appointmentIds: string[], vins: string[]): Promise<void> {
+async function cleanUp(appointmentIds: string[], vehicleIds: string[]): Promise<void> {
   if (appointmentIds.length > 0) {
     await pool.query('DELETE FROM idempotency_key WHERE appointment_id = ANY($1::uuid[])', [
       appointmentIds,
@@ -104,30 +102,33 @@ async function cleanUp(appointmentIds: string[], vins: string[]): Promise<void> 
     await pool.query('DELETE FROM appointment_event WHERE appointment_id = ANY($1::uuid[])', [
       appointmentIds,
     ]);
-    await pool.query(
-      "DELETE FROM outbox WHERE payload->>'appointmentId' = ANY($1::text[])",
-      [appointmentIds],
-    );
+    await pool.query("DELETE FROM outbox WHERE payload->>'appointmentId' = ANY($1::text[])", [
+      appointmentIds,
+    ]);
     await pool.query('DELETE FROM appointment WHERE id = ANY($1::uuid[])', [appointmentIds]);
   }
-  await pool.query('DELETE FROM vehicle WHERE vin = ANY($1::text[])', [vins]);
+  await pool.query('DELETE FROM vehicle WHERE id = ANY($1::uuid[])', [vehicleIds]);
 }
 
 async function main(): Promise<number> {
-  const dealership = await one<{ id: string }>('SELECT id FROM dealership ORDER BY created_at LIMIT 1');
+  const dealership = await one<{ id: string }>(
+    'SELECT id FROM dealership ORDER BY created_at LIMIT 1',
+  );
   const customer = await one<{ id: string }>(
     'SELECT id FROM customer WHERE dealership_id = $1 ORDER BY created_at LIMIT 1',
     [dealership.id],
   );
 
   const slot = await findSlot(dealership.id);
-  const vins = await createRaceVehicles(customer.id, ATTEMPTS);
+  const vehicleIds = await createRaceVehicles(customer.id, ATTEMPTS);
 
   console.log(`\n  ${ATTEMPTS} simultaneous bookings for ${slot.startsAt}`);
   console.log(`  availability says capacity is ${slot.capacity}\n`);
 
   const started = Date.now();
-  const results = await Promise.all(vins.map((vin) => book(dealership.id, vin, slot.startsAt)));
+  const results = await Promise.all(
+    vehicleIds.map((vehicleId) => book(dealership.id, vehicleId, slot.startsAt)),
+  );
   const elapsed = Date.now() - started;
 
   const created = results.filter((result) => result.status === 201);
@@ -145,7 +146,9 @@ async function main(): Promise<number> {
     console.log(`                  ${count} × ${reason}`);
   }
   if (other.length > 0) {
-    console.log(`  other         ${other.length} (${[...new Set(other.map((r) => r.status))].join(', ')})`);
+    console.log(
+      `  other         ${other.length} (${[...new Set(other.map((r) => r.status))].join(', ')})`,
+    );
   }
   console.log(`  wall clock    ${elapsed} ms\n`);
 
@@ -177,7 +180,7 @@ async function main(): Promise<number> {
   if (!KEEP) {
     await cleanUp(
       created.map((result) => result.id).filter((id): id is string => Boolean(id)),
-      vins,
+      vehicleIds,
     );
   }
 
@@ -191,9 +194,7 @@ async function main(): Promise<number> {
   console.log('  PASSED');
   console.log('    - winners matched the advertised capacity exactly');
   console.log('    - the database holds no double-booked technician, bay or vehicle');
-  console.log(
-    `    - ${refused.length} losers were told why, in machine-readable form\n`,
-  );
+  console.log(`    - ${refused.length} losers were told why, in machine-readable form\n`);
   return 0;
 }
 

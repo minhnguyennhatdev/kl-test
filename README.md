@@ -226,7 +226,7 @@ A green suite here means something.
 GET   /api/v1/dealerships/{id}/availability   advisory; may be stale; paged
       ↳ full slots are listed at capacity 0, not dropped
 POST  /api/v1/appointments                    Idempotency-Key required
-GET   /api/v1/appointments                    window, status, technician, VIN; paged
+GET   /api/v1/appointments                    window, status, technician, vehicle; paged
 GET   /api/v1/appointments/{id}
 PATCH /api/v1/appointments/{id}               reschedule
 POST  /api/v1/appointments/{id}/cancellation  retry-safe

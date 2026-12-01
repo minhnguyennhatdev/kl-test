@@ -134,17 +134,17 @@ try {
     );
   }
 
-  const vehicles: Array<[string, string, string, string, string, number]> = [
-    [ID.vehicles.golf, 'WVWZZZ1KZAW000001', ID.customers.hale, 'Volkswagen', 'Golf', 2019],
-    [ID.vehicles.transit, 'WF0XXXTTGXKA00002', ID.customers.hale, 'Ford', 'Transit', 2021],
-    [ID.vehicles.ioniq, 'KMHC851HFNU000003', ID.customers.osei, 'Hyundai', 'Ioniq 5', 2023],
-    [ID.vehicles.corsa, 'W0LXXXBEN00000004', ID.customers.novak, 'Vauxhall', 'Corsa', 2018],
+  const vehicles: Array<[string, string, string, string, number]> = [
+    [ID.vehicles.golf, ID.customers.hale, 'Volkswagen', 'Golf', 2019],
+    [ID.vehicles.transit, ID.customers.hale, 'Ford', 'Transit', 2021],
+    [ID.vehicles.ioniq, ID.customers.osei, 'Hyundai', 'Ioniq 5', 2023],
+    [ID.vehicles.corsa, ID.customers.novak, 'Vauxhall', 'Corsa', 2018],
   ];
-  for (const [id, vin, customerId, make, model, year] of vehicles) {
+  for (const [id, customerId, make, model, year] of vehicles) {
     await client.query(
-      `INSERT INTO vehicle (id, vin, customer_id, make, model, model_year) VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (vin) DO NOTHING`,
-      [id, vin, customerId, make, model, year],
+      `INSERT INTO vehicle (id, customer_id, make, model, model_year) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (id) DO NOTHING`,
+      [id, customerId, make, model, year],
     );
   }
 

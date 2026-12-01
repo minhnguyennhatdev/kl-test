@@ -195,9 +195,6 @@ export class VehicleEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'text' })
-  vin: string;
-
   @Column({ type: 'uuid', name: 'customer_id' })
   customerId: string;
 

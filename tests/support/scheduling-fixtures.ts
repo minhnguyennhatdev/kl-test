@@ -20,8 +20,8 @@ export interface SchedulingFixtures {
     paint: string;
   };
   customerId: string;
-  vins: string[];
-  foreignVin: string;
+  vehicleIds: string[];
+  foreignVehicleId: string;
 }
 
 /**
@@ -156,25 +156,23 @@ export async function createSchedulingFixtures(pool: pg.Pool): Promise<Schedulin
     [other.id, 'Kwame Osei'],
   );
 
-  const vins: string[] = [];
+  // Ids come back in insertion order, not sorted: a test that wants a second
+  // vehicle takes vehicleIds[1], and nothing tie-breaks on a vehicle id.
+  const vehicleIds: string[] = [];
   for (let index = 0; index < 6; index += 1) {
-    const vin = `TESTVIN00000000${index}`;
-    await pool.query('INSERT INTO vehicle (vin, customer_id, make, model) VALUES ($1,$2,$3,$4)', [
-      vin,
-      customer.id,
-      'Volkswagen',
-      'Golf',
-    ]);
-    vins.push(vin);
+    const vehicle = await insert<{ id: string }>(
+      pool,
+      'INSERT INTO vehicle (customer_id, make, model) VALUES ($1,$2,$3) RETURNING id',
+      [customer.id, 'Volkswagen', 'Golf'],
+    );
+    vehicleIds.push(vehicle.id);
   }
 
-  const foreignVin = 'FOREIGNVIN000001';
-  await pool.query('INSERT INTO vehicle (vin, customer_id, make, model) VALUES ($1,$2,$3,$4)', [
-    foreignVin,
-    foreignCustomer.id,
-    'Ford',
-    'Focus',
-  ]);
+  const foreignVehicle = await insert<{ id: string }>(
+    pool,
+    'INSERT INTO vehicle (customer_id, make, model) VALUES ($1,$2,$3) RETURNING id',
+    [foreignCustomer.id, 'Ford', 'Focus'],
+  );
 
   return {
     dealershipId: dealership.id,
@@ -183,8 +181,8 @@ export async function createSchedulingFixtures(pool: pg.Pool): Promise<Schedulin
     bays: { one: bayOne, two: bayTwo, ev: bayEv },
     serviceTypes: { interim, evBattery, bodywork, paint },
     customerId: customer.id,
-    vins,
-    foreignVin,
+    vehicleIds,
+    foreignVehicleId: foreignVehicle.id,
   };
 }
 
@@ -195,15 +193,12 @@ export async function occupy(
   input: {
     technicianId: string;
     serviceBayId: string;
-    vin: string;
+    vehicleId: string;
     from: Date;
     to: Date;
     status?: AppointmentStatus;
   },
 ): Promise<string> {
-  const { rows } = await pool.query<{ id: string }>('SELECT id FROM vehicle WHERE vin = $1', [
-    input.vin,
-  ]);
   const inserted = await insert<{ id: string }>(
     pool,
     `INSERT INTO appointment (dealership_id, customer_id, vehicle_id, service_type_id,
@@ -213,7 +208,7 @@ export async function occupy(
     [
       fx.dealershipId,
       fx.customerId,
-      rows[0].id,
+      input.vehicleId,
       fx.serviceTypes.interim,
       input.technicianId,
       input.serviceBayId,

@@ -9,7 +9,7 @@ import { ReferenceService } from '@modules/reference/reference.service.js';
 
 /**
  * The reference data a booking is assembled from, in one read. Without it a
- * client hard-codes dealership ids, service codes and VINs, which is how a
+ * client hard-codes dealership ids, service codes and vehicle ids, which is how a
  * client and the database quietly stop agreeing.
  */
 @Controller(ROUTER.REFERENCE)

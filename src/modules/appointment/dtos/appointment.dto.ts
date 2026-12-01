@@ -15,7 +15,6 @@ export const appointmentViewSchema = z.object({
   customer: z.object({ id: z.guid(), fullName: z.string() }),
   vehicle: z.object({
     id: z.guid(),
-    vin: z.string(),
     make: z.string(),
     model: z.string(),
   }),
@@ -57,7 +56,6 @@ export interface AppointmentViewSource {
   customer_id: string;
   customer_name: string;
   vehicle_id: string;
-  vin: string;
   make: string;
   model: string;
   service_type_code: string;
@@ -79,7 +77,7 @@ export function toAppointmentView(row: AppointmentViewSource): AppointmentView {
     dealershipId: row.dealership_id,
     status: row.status,
     customer: { id: row.customer_id, fullName: row.customer_name },
-    vehicle: { id: row.vehicle_id, vin: row.vin, make: row.make, model: row.model },
+    vehicle: { id: row.vehicle_id, make: row.make, model: row.model },
     serviceType: {
       code: row.service_type_code,
       name: row.service_type_name,

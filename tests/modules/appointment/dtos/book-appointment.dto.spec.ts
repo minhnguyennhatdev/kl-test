@@ -6,7 +6,7 @@ import {
 
 const valid = {
   dealershipId: '11111111-1111-1111-1111-111111111111',
-  vin: 'WVWZZZ1KZAW000001',
+  vehicleId: '31111111-0000-0000-0000-000000000001',
   serviceTypeCode: 'INTERIM_SERVICE',
   desiredStart: '2026-11-27T09:00:00Z',
 };
@@ -31,12 +31,12 @@ describe('bookAppointmentSchema', () => {
   });
 
   it('E5 · reports every problem at once rather than the first', () => {
-    const result = bookAppointmentSchema.safeParse({ dealershipId: 'nope', vin: 'x' });
+    const result = bookAppointmentSchema.safeParse({ dealershipId: 'nope', vehicleId: 'x' });
 
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.map((issue) => issue.path.join('.'))).toEqual(
-        expect.arrayContaining(['dealershipId', 'vin', 'serviceTypeCode', 'desiredStart']),
+        expect.arrayContaining(['dealershipId', 'vehicleId', 'serviceTypeCode', 'desiredStart']),
       );
     }
   });
@@ -62,9 +62,9 @@ describe('bookAppointmentSchema', () => {
     expect(result).not.toHaveProperty('admin');
   });
 
-  it('trims a VIN rather than rejecting a copy-paste', () => {
-    expect(bookAppointmentSchema.parse({ ...valid, vin: '  WVWZZZ1KZAW000001 ' }).vin).toBe(
-      'WVWZZZ1KZAW000001',
-    );
+  it('names the vehicle by id, not by a free-text identifier', () => {
+    expect(
+      bookAppointmentSchema.safeParse({ ...valid, vehicleId: 'WVWZZZ1KZAW000001' }).success,
+    ).toBe(false);
   });
 });

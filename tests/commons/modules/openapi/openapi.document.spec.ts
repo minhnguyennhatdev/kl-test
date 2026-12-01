@@ -48,7 +48,7 @@ describe('the OpenAPI document', () => {
       'dealershipId',
       'desiredStart',
       'serviceTypeCode',
-      'vin',
+      'vehicleId',
     ]);
     // Never a technician or a bay: the system assigns those (ASM-1).
     expect(Object.keys(body.properties)).not.toContain('technicianId');

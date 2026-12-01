@@ -67,7 +67,7 @@ curl below, or you'll quietly book the wrong hour on camera.
 ```bash
 export DATE=2026-12-09
 export DEALER=11111111-1111-1111-1111-111111111111
-export IONIQ=KMHC851HFNU000003     # Hyundai Ioniq 5, Kwame Osei
+export IONIQ=51111111-0000-0000-0000-000000000003     # Hyundai Ioniq 5, Kwame Osei
 ```
 
 ### The seed, so nothing on screen surprises you
@@ -236,7 +236,7 @@ curl -sS -X POST localhost:3000/api/v1/appointments \
   -H 'content-type: application/json' \
   -H "x-dealership-id: $DEALER" \
   -H "idempotency-key: $(uuidgen)" \
-  -d "{\"dealershipId\":\"$DEALER\",\"vin\":\"$IONIQ\",
+  -d "{\"dealershipId\":\"$DEALER\",\"vehicleId\":\"$IONIQ\",
        \"serviceTypeCode\":\"EV_BATTERY_HEALTH\",
        \"desiredStart\":\"${DATE}T08:00:00Z\"}"
 ```

@@ -19,7 +19,7 @@ export const serviceTypeViewSchema = z.object({
 export type ServiceTypeView = z.infer<typeof serviceTypeViewSchema>;
 
 export const vehicleViewSchema = z.object({
-  vin: z.string(),
+  id: z.guid(),
   make: z.string(),
   model: z.string(),
   modelYear: z.number().int().nullable(),
@@ -30,7 +30,7 @@ export type VehicleView = z.infer<typeof vehicleViewSchema>;
 
 export const referenceQuerySchema = z.object({
   /**
-   * Filters vehicles only — VIN, make, model or owner. The other two lists are
+   * Filters vehicles only — make, model or owner. The other two lists are
    * small and closed; vehicles are the one collection a real dealership cannot
    * put in a dropdown.
    */

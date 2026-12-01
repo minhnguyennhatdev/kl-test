@@ -15,7 +15,7 @@ import type {
 } from '@modules/reference/dtos/reference.dto.js';
 
 interface VehicleRow {
-  vin: string;
+  id: string;
   make: string;
   model: string;
   model_year: number | null;
@@ -68,12 +68,12 @@ export class ReferenceRepository {
 
   async listVehicles(dealershipId: string, filter: ReferenceQueryDto): Promise<VehicleView[]> {
     // A vehicle belongs to a customer, and the customer belongs to the
-    // dealership; the vehicle row is deliberately tenant-free so one VIN is one
+    // dealership; the vehicle row is deliberately tenant-free so one row is one
     // car everywhere (ASM-17).
     const query = this.dataSource
       .createQueryBuilder(VehicleEntity, 'v')
       .innerJoin(CustomerEntity, 'c', 'c.id = v.customerId')
-      .select('v.vin', 'vin')
+      .select('v.id', 'id')
       .addSelect('v.make', 'make')
       .addSelect('v.model', 'model')
       .addSelect('v.modelYear', 'model_year')
@@ -84,18 +84,23 @@ export class ReferenceRepository {
       const term = `%${filter.search}%`;
       query.andWhere(
         new Brackets((qb) => {
-          qb.where('v.vin ILIKE :term', { term })
-            .orWhere('v.make ILIKE :term')
+          qb.where('v.make ILIKE :term', { term })
             .orWhere('v.model ILIKE :term')
             .orWhere('c.fullName ILIKE :term');
         }),
       );
     }
 
-    const rows = await query.orderBy('v.vin').limit(filter.limit).getRawMany<VehicleRow>();
+    const rows = await query
+      .orderBy('c.fullName')
+      .addOrderBy('v.make')
+      .addOrderBy('v.model')
+      .addOrderBy('v.id')
+      .limit(filter.limit)
+      .getRawMany<VehicleRow>();
 
     return rows.map((row) => ({
-      vin: row.vin,
+      id: row.id,
       make: row.make,
       model: row.model,
       modelYear: row.model_year,

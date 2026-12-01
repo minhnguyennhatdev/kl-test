@@ -21,7 +21,7 @@ x-dealership-id: {{dealership}}
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "WVWZZZ1KZAW000001",
+  "vehicleId": "51111111-0000-0000-0000-000000000001",
   "serviceTypeCode": "INTERIM_SERVICE",
   "desiredStart": "2026-12-01T09:00:00Z"
 }
@@ -35,7 +35,7 @@ x-dealership-id: {{dealership}}
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "WVWZZZ1KZAW000001",
+  "vehicleId": "51111111-0000-0000-0000-000000000001",
   "serviceTypeCode": "INTERIM_SERVICE",
   "desiredStart": "2026-12-01T09:00:00Z"
 }
@@ -49,7 +49,7 @@ x-dealership-id: {{dealership}}
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "WVWZZZ1KZAW000001",
+  "vehicleId": "51111111-0000-0000-0000-000000000001",
   "serviceTypeCode": "EV_BATTERY_HEALTH",
   "desiredStart": "2026-12-01T09:30:00Z"
 }
@@ -63,7 +63,7 @@ x-dealership-id: {{dealership}}
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "KMHC851HFNU000003",
+  "vehicleId": "51111111-0000-0000-0000-000000000003",
   "serviceTypeCode": "EV_BATTERY_HEALTH",
   "desiredStart": "2026-12-01T09:00:00Z"
 }
@@ -76,7 +76,7 @@ x-dealership-id: {{dealership}}
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "W0LXXXBEN00000004",
+  "vehicleId": "51111111-0000-0000-0000-000000000004",
   "serviceTypeCode": "FULL_SERVICE",
   "desiredStart": "2026-12-01T13:00:00Z",
   "preferredTechnicianId": "{{dave}}"
@@ -91,7 +91,7 @@ x-dealership-id: {{dealership}}
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "WF0XXXTTGXKA00002",
+  "vehicleId": "51111111-0000-0000-0000-000000000002",
   "serviceTypeCode": "INTERIM_SERVICE",
   "desiredStart": "2026-12-06T09:00:00Z"
 }
@@ -103,7 +103,7 @@ x-dealership-id: {{dealership}}
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "WF0XXXTTGXKA00002",
+  "vehicleId": "51111111-0000-0000-0000-000000000002",
   "serviceTypeCode": "INTERIM_SERVICE",
   "desiredStart": "2026-12-02T09:00:00Z"
 }
@@ -116,7 +116,7 @@ x-dealership-id: 99999999-9999-9999-9999-999999999999
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "WF0XXXTTGXKA00002",
+  "vehicleId": "51111111-0000-0000-0000-000000000002",
   "serviceTypeCode": "INTERIM_SERVICE",
   "desiredStart": "2026-12-02T09:00:00Z"
 }
@@ -165,7 +165,7 @@ x-dealership-id: {{dealership}}
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "KMHC851HFNU000003",
+  "vehicleId": "51111111-0000-0000-0000-000000000003",
   "serviceTypeCode": "EV_BATTERY_HEALTH",
   "desiredStart": "2026-11-30T10:00:00Z"
 }
@@ -180,12 +180,12 @@ x-dealership-id: {{dealership}}
 
 {
   "dealershipId": "{{dealership}}",
-  "vin": "WVWZZZ1KZAW000001",
+  "vehicleId": "51111111-0000-0000-0000-000000000001",
   "serviceTypeCode": "EV_BATTERY_HEALTH",
   "desiredStart": "2026-11-30T10:00:00Z"
 }
 
-### The workshop's day. Filterable by window, status, technician and VIN.
+### The workshop's day. Filterable by window, status, technician and vehicle.
 GET {{host}}/api/v1/appointments?from=2026-11-30T00:00:00Z&to=2026-12-01T00:00:00Z
 x-dealership-id: {{dealership}}
 

@@ -158,12 +158,12 @@ Imports `AvailabilityModule`.
 | `AppointmentService.planSlot` | Shared by booking and rescheduling. Runs the domain policy checks, builds the service and blocking ranges, calls `findCandidates`, separates "never" from "not then", ranks the candidates and caps the pairs. |
 | `AppointmentService.recordingRefusals` | Wraps every refusal. Counts `booking_conflicts_total{reason}`, and for not-then refusals attaches `alternatives` from `AvailabilityService.nearest`. If that lookup fails, the original error is kept. |
 | `AppointmentService.reschedule` / `cancel` / `findById` / `list` | The lifecycle operations ([§3.4](#34-reschedule-and-cancel)). |
-| `AppointmentRepository.loadVehicleOwner` | Vehicle plus customer, for this dealership only. An unknown VIN and another dealership's car both come back as "not found". |
+| `AppointmentRepository.loadVehicleOwner` | Vehicle plus customer, for this dealership only. An unknown vehicle id and another dealership's car both come back as "not found". |
 | `AppointmentRepository.findCandidates` | Two queries. Each returns every technician (or bay) with the required skills (or capabilities), whether it is free for the blocking range (shift covers it, no blackout, no live appointment), and how many appointments it has that day. |
 | `AppointmentRepository.createAppointment` | The write transaction: idempotency claim, one savepoint per candidate pair, event and outbox rows, stored response. Retries a deadlock. Details in [§3.3](#33-the-write-transaction). |
 | `AppointmentRepository.reschedule` / `cancel` | The same savepoint loop as an `UPDATE` of the same row, and a status change, each with its event and outbox rows. |
 | `AppointmentRepository.findCompletedBooking` | Reads an `Idempotency-Key` **before** anything is planned. A different request body under the same key is `422 idempotency-key-reused`; a finished booking returns its stored response. An uncommitted claim is invisible here, so an in-flight retry is left to the transaction. |
-| `AppointmentRepository.findView` / `listViews` | Reads, always scoped to the dealership. `listViews` filters by time window, status, technician and VIN, and returns one page plus a `total`, from two statements built on the same filter so the count can't drift from the rows. |
+| `AppointmentRepository.findView` / `listViews` | Reads, always scoped to the dealership. `listViews` filters by time window, status, technician and vehicle, and returns one page plus a `total`, from two statements built on the same filter so the count can't drift from the rows. |
 | `domain/booking-policy.ts` | Lead time, horizon, past start, single calendar day, shift coverage, and the service range to blocking range conversion. |
 | `domain/appointment-status.ts` | The status machine: `CONFIRMED → IN_PROGRESS → COMPLETED`; `CONFIRMED` or `IN_PROGRESS → CANCELLED`; `CONFIRMED → NO_SHOW → IN_PROGRESS`, for a customer who arrives late. `COMPLETED` and `CANCELLED` are terminal. `holdsResources()` mirrors the constraint predicate. |
 | `domain/assignment-strategy.ts` | `orderCandidates`: least-loaded first, with a preferred technician moved to the front only if eligible. `candidatePairs`: walks technician × bay *diagonally*, so the first `min(T, B)` attempts use every technician and every bay once. |
@@ -305,7 +305,7 @@ The rest, briefly:
 | Table | What it is for |
 |---|---|
 | `customer` | Name and contact details of the vehicle's owner. |
-| `vehicle` | `vin` (globally unique, so a car exists once across dealerships), make, model, year, and its `customer_id`. A booking looks the car up by VIN. |
+| `vehicle` | Make, model, year, and its `customer_id`. A booking names the car by its `id`; there is no VIN, because the brief asks for "a specific vehicle" and never for one (dropped in `0007`). |
 | `appointment_event` | Append-only audit trail: `event_type`, `payload`, `actor`, `occurred_at` for every booking, move and cancellation. |
 | `outbox` | Messages such as `appointment.confirmed` (`topic`, `payload`), written in the booking transaction so nothing is announced for a booking that rolled back. `published_at` is for a relay that is out of scope. |
 
@@ -670,7 +670,7 @@ means a rework, and **cheap** means configuration or a new column.
 | ASM-14 | One dealership or many? | **Many.** Every query is scoped by `dealership_id`, which is also the natural sharding key (§8). | core |
 | ASM-15 | Cancellation rules? | **Any time, free, slot released immediately.** | cheap |
 | ASM-16 | Notifications? | **Out of scope**, behind an `appointment.confirmed` outbox row written in the booking transaction. | cheap |
-| ASM-17 | Can a vehicle be double-booked? | **No.** A car can't be on two ramps at once, at any dealership. Not in the brief; true in the domain. A third exclusion constraint enforces it. | core |
+| ASM-17 | Can a vehicle be double-booked? | **No.** A car can't be on two ramps at once, at any dealership. Not in the brief; true in the domain. A third exclusion constraint enforces it, on `vehicle_id`. Several customers booking the same car at different times is fine. Without a VIN nothing stops one car being registered twice; registering vehicles is outside this service. | core |
 | ASM-18 | Parts, loan cars, drop-off or wait? | **Out of scope**, named as the seam to the Supply domain. | cheap |
 
 Two further decisions that aren't obvious:

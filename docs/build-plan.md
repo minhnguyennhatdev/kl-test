@@ -39,7 +39,7 @@ The brief invites assumptions. These are the ones this build makes. Every one of
 | ASM-14 | Tenancy | **Multi-dealership.** Every query is scoped by `dealership_id`; no cross-dealership booking exists in the domain, which is also the documented sharding key. | Core |
 | ASM-15 | Cancellation | **Any time, free, slot released immediately.** No window, no fee. | Cheap |
 | ASM-16 | Notifications | **Out of scope**, stubbed behind an `appointment.confirmed` outbox event. | Cheap |
-| ASM-17 | Vehicle double-booking | **Prevented.** A vehicle cannot be in two bays at once — enforced as a third exclusion constraint. Not in the brief; obviously true in the domain. | Core |
+| ASM-17 | Vehicle double-booking | **Prevented.** A vehicle cannot be in two bays at once — enforced as a third exclusion constraint on `vehicle_id`. Not in the brief; obviously true in the domain. | Core |
 | ASM-18 | Parts, loaner cars, drop-off vs wait | **Out of scope**, named as the integration seam to the Supply domain. | Cheap |
 
 Two further decisions worth stating because they are not obvious:
@@ -181,7 +181,7 @@ Dealership ──┬── OpeningHours        (per weekday + dated exceptions)
              └── Appointment         (the booking record)
 
 ResourceBlackout  (TECHNICIAN | BAY, range, reason)   -- maintenance, sickness, holiday
-Customer ── Vehicle (VIN)
+Customer ── Vehicle
 ```
 
 `ResourceBlackout` is the quiet win: bay maintenance and technician absence become **the same interval type** as an appointment, so one constraint engine handles both and there is no special case anywhere in the code.
@@ -317,7 +317,7 @@ Idempotency is implemented as `INSERT … ON CONFLICT DO NOTHING` on the key tab
 | D3 | No-show does **not** free the slot | integration |
 | D4 | Overrun cascade — *out of scope, documented* | — |
 | D5 | Illegal status transitions rejected | unit |
-| E1 | Unknown VIN / vehicle not owned by customer | integration |
+| E1 | Unknown vehicle / vehicle not owned by customer | integration |
 | E2 | Service type not offered by this dealership | integration |
 | E3 | Vehicle already booked elsewhere → DB rejects | integration |
 | E4 ★ | Duplicate submit replays, creates no second booking | integration + concurrency |

@@ -8,7 +8,7 @@ export const listAppointmentsSchema = z.object({
   to: z.iso.datetime({ offset: true }).optional(),
   status: z.enum(APPOINTMENT_STATUSES).optional(),
   technicianId: z.guid().optional(),
-  vin: z.string().trim().min(5).max(32).optional(),
+  vehicleId: z.guid().optional(),
   ...pageQuerySchema.shape,
 });
 

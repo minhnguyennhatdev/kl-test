@@ -12,7 +12,7 @@ export const bookAppointmentSchema = z.object({
   // RFC-4122 version-4. Validating more strictly than the database would reject
   // ids that legitimately exist in it.
   dealershipId: z.guid(),
-  vin: z.string().trim().min(5).max(32),
+  vehicleId: z.guid(),
   serviceTypeCode: z.string().trim().min(1).max(64),
   desiredStart: z.iso.datetime({ offset: true }),
   preferredTechnicianId: z.guid().optional(),

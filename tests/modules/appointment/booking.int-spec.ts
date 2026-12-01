@@ -45,7 +45,7 @@ describe('booking a service appointment', () => {
   const command = (overrides: Partial<BookAppointmentCommand> = {}): BookAppointmentCommand => ({
     idempotencyKey: randomUUID(),
     dealershipId: fx.dealershipId,
-    vin: fx.vins[0],
+    vehicleId: fx.vehicleIds[0],
     serviceTypeCode: 'INTERIM_SERVICE',
     desiredStart: at('09:00'),
     ...overrides,
@@ -68,12 +68,12 @@ describe('booking a service appointment', () => {
       expect(appointment.serviceEndsAt).toBe(at('10:00').toISOString());
       expect([fx.technicians.dave, fx.technicians.priya]).toContain(appointment.technician.id);
       expect([fx.bays.one, fx.bays.two, fx.bays.ev]).toContain(appointment.serviceBay.id);
-      expect(appointment.vehicle.vin).toBe(fx.vins[0]);
+      expect(appointment.vehicle.id).toBe(fx.vehicleIds[0]);
     });
 
     it('A3 · picks the only pair that can do a specialist job', async () => {
       const { appointment } = await service.book(
-        command({ serviceTypeCode: 'EV_BATTERY_HEALTH', vin: fx.vins[1] }),
+        command({ serviceTypeCode: 'EV_BATTERY_HEALTH', vehicleId: fx.vehicleIds[1] }),
       );
 
       expect(appointment.technician.id).toBe(fx.technicians.evan);
@@ -147,7 +147,7 @@ describe('booking a service appointment', () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[4],
+        vehicleId: fx.vehicleIds[4],
         from: at('13:00'),
         to: at('14:00'),
       });
@@ -161,7 +161,7 @@ describe('booking a service appointment', () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[4],
+        vehicleId: fx.vehicleIds[4],
         from: at('13:00'),
         to: at('14:00'),
       });
@@ -188,14 +188,14 @@ describe('booking a service appointment', () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[1],
+        vehicleId: fx.vehicleIds[1],
         from: at('09:00'),
         to: at('10:00'),
       });
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.priya,
         serviceBayId: fx.bays.two,
-        vin: fx.vins[2],
+        vehicleId: fx.vehicleIds[2],
         from: at('09:00'),
         to: at('10:00'),
       });
@@ -229,16 +229,18 @@ describe('booking a service appointment', () => {
   });
 
   describe('E1, E2 · things that do not exist here', () => {
-    it('E1 · refuses an unknown VIN', async () => {
-      await expect(service.book(command({ vin: 'NOSUCHVIN0000001' }))).rejects.toMatchObject({
+    it('E1 · refuses an unknown vehicle', async () => {
+      await expect(service.book(command({ vehicleId: randomUUID() }))).rejects.toMatchObject({
         code: 'vehicle-not-found',
       });
     });
 
     it("E1 · refuses another dealership's vehicle, without saying it exists", async () => {
-      await expect(service.book(command({ vin: fx.foreignVin }))).rejects.toMatchObject({
-        code: 'vehicle-not-found',
-      });
+      await expect(service.book(command({ vehicleId: fx.foreignVehicleId }))).rejects.toMatchObject(
+        {
+          code: 'vehicle-not-found',
+        },
+      );
     });
 
     it('E2 · refuses a service this dealership does not offer', async () => {
@@ -336,7 +338,9 @@ describe('booking a service appointment', () => {
       const first = { idempotencyKey: key, serviceTypeCode: 'EV_BATTERY_HEALTH' };
       await service.book(command(first));
 
-      await expect(service.book(command({ ...first, vin: fx.vins[1] }))).rejects.toMatchObject({
+      await expect(
+        service.book(command({ ...first, vehicleId: fx.vehicleIds[1] })),
+      ).rejects.toMatchObject({
         code: 'idempotency-key-reused',
       });
     });
@@ -357,9 +361,9 @@ describe('booking a service appointment', () => {
     it('hands out exactly the capacity that exists, and no more', async () => {
       // Two general technicians, so two of five simultaneous requests can win.
       const attempts = await Promise.allSettled(
-        fx.vins
+        fx.vehicleIds
           .slice(0, 5)
-          .map((vin) => service.book(command({ vin, idempotencyKey: randomUUID() }))),
+          .map((vehicleId) => service.book(command({ vehicleId, idempotencyKey: randomUUID() }))),
       );
 
       const created = attempts.filter((a) => a.status === 'fulfilled');
@@ -383,21 +387,13 @@ describe('booking a service appointment', () => {
    * one the second attempt dies with 25P02 instead of booking.
    */
   describe('G2, G3 · losing the race between the read and the write', () => {
-    const vehicleIdOf = async (vin: string) => {
-      const { rows } = await db.pool.query<{ id: string }>(
-        'SELECT id FROM vehicle WHERE vin = $1',
-        [vin],
-      );
-      return rows[0].id;
-    };
-
-    const createInput = async (pairs: Array<{ technicianId: string; serviceBayId: string }>) => ({
+    const createInput = (pairs: Array<{ technicianId: string; serviceBayId: string }>) => ({
       idempotencyKey: randomUUID(),
       requestFingerprint: 'fingerprint',
       pairs,
       dealershipId: fx.dealershipId,
       customerId: fx.customerId,
-      vehicleId: await vehicleIdOf(fx.vins[3]),
+      vehicleId: fx.vehicleIds[3],
       serviceTypeId: fx.serviceTypes.interim,
       serviceStartsAt: at('09:00'),
       serviceEndsAt: at('10:00'),
@@ -408,14 +404,12 @@ describe('booking a service appointment', () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[1],
+        vehicleId: fx.vehicleIds[1],
         from: at('09:00'),
         to: at('10:00'),
       });
 
-      const input = await createInput([
-        { technicianId: fx.technicians.dave, serviceBayId: fx.bays.one },
-      ]);
+      const input = createInput([{ technicianId: fx.technicians.dave, serviceBayId: fx.bays.one }]);
       const outcome = await repository.createAppointment(input);
 
       expect(outcome.kind).toBe('exhausted');
@@ -433,13 +427,13 @@ describe('booking a service appointment', () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[1],
+        vehicleId: fx.vehicleIds[1],
         from: at('09:00'),
         to: at('10:00'),
       });
 
       const outcome = await repository.createAppointment(
-        await createInput([
+        createInput([
           { technicianId: fx.technicians.dave, serviceBayId: fx.bays.one },
           { technicianId: fx.technicians.priya, serviceBayId: fx.bays.two },
         ]),

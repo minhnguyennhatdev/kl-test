@@ -243,8 +243,8 @@ describe('concurrent bookings for the last slot', () => {
   it('G4 · deadlocks when two bookings reach for each other’s resources', async () => {
     const start = at('2026-03-06T09:00:00Z');
     const end = at('2026-03-06T10:00:00Z');
-    const third = await addVehicle(db.pool, fx, 'TESTDEADLOCK00001');
-    const fourth = await addVehicle(db.pool, fx, 'TESTDEADLOCK00002');
+    const third = await addVehicle(db.pool, fx);
+    const fourth = await addVehicle(db.pool, fx);
 
     const first = await db.pool.connect();
     const second = await db.pool.connect();

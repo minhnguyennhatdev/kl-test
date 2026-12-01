@@ -65,7 +65,7 @@ export class AppointmentController {
       principalDealershipId: principalDealershipId?.trim() || undefined,
       idempotencyKey: key,
       dealershipId: dto.dealershipId,
-      vin: dto.vin,
+      vehicleId: dto.vehicleId,
       serviceTypeCode: dto.serviceTypeCode,
       desiredStart: new Date(dto.desiredStart),
       preferredTechnicianId: dto.preferredTechnicianId,

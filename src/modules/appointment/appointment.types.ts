@@ -12,7 +12,7 @@ export interface BookAppointmentCommand {
   principalDealershipId?: string;
   idempotencyKey: string;
   dealershipId: string;
-  vin: string;
+  vehicleId: string;
   serviceTypeCode: string;
   desiredStart: Date;
   preferredTechnicianId?: string;
@@ -48,7 +48,7 @@ export interface RescheduleResult {
 
 /** The vehicle being booked and the customer it belongs to. */
 export interface VehicleOwner {
-  vehicle: { id: string; vin: string; make: string; model: string };
+  vehicle: { id: string; make: string; model: string };
   customer: { id: string; fullName: string; dealershipId: string };
 }
 

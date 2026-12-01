@@ -99,16 +99,16 @@ export class AppointmentService {
       }),
       this.repository.loadVehicleOwner({
         dealershipId: command.dealershipId,
-        vin: command.vin,
+        vehicleId: command.vehicleId,
       }),
     ]);
 
-    // E1. An unknown VIN and another dealership's vehicle get the same answer.
+    // E1. An unknown vehicle and another dealership's vehicle get the same answer.
     if (!owner) {
       throw new DomainError(
         DOMAIN_ERROR.VEHICLE_NOT_FOUND,
-        'No vehicle with that VIN is registered to a customer of this dealership',
-        { vin: command.vin, dealershipId: command.dealershipId },
+        'No such vehicle is registered to a customer of this dealership',
+        { vehicleId: command.vehicleId, dealershipId: command.dealershipId },
       );
     }
     const context: BookingContext = { ...service, ...owner };
@@ -457,7 +457,7 @@ export class AppointmentService {
 function fingerprintOf(command: BookAppointmentCommand): string {
   const canonical = JSON.stringify([
     command.dealershipId,
-    command.vin,
+    command.vehicleId,
     command.serviceTypeCode,
     command.desiredStart.toISOString(),
     command.preferredTechnicianId ?? null,

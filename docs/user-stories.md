@@ -74,7 +74,7 @@ because the vehicle belongs to them.
 > **so that** I can book without knowing who is free or which bay has the right
 > equipment.
 
-`POST /api/v1/appointments` with `{ dealershipId, vin, serviceTypeCode, desiredStart }`
+`POST /api/v1/appointments` with `{ dealershipId, vehicleId, serviceTypeCode, desiredStart }`
 
 The request names **exactly the four things the brief lists**. It does not name a
 technician or a bay: the system assigns both (ASM-1). An optional
@@ -83,10 +83,10 @@ technician or a bay: the system assigns both (ASM-1). An optional
 | | Given | Then |
 |---|---|---|
 | A1 | A vehicle, service type, dealership and time with spare capacity | `201 CONFIRMED`, with a technician and a bay assigned. |
-| E1 | A VIN that isn't registered to a customer of this dealership | `404 vehicle-not-found`. It doesn't reveal whether another dealership holds the car. |
+| E1 | A vehicle that isn't registered to a customer of this dealership | `404 vehicle-not-found`. It doesn't reveal whether another dealership holds the car. |
 | E2 | A service type this dealership doesn't offer | `422 service-not-offered`. |
 | — | A dealership that doesn't exist | `404 dealership-not-found`. |
-| E5 | Malformed input: a bad id, a short VIN, a missing code, a non-ISO time | `400`, listing every problem at once. |
+| E5 | Malformed input: a bad id, a missing vehicle, a missing code, a non-ISO time | `400`, listing every problem at once. |
 | — | No `Idempotency-Key` header | `400 idempotency-key-required` (see US-9). |
 
 *Assumptions:* ASM-1 (the system assigns), ASM-4 (one service type per
@@ -233,7 +233,7 @@ Every refusal is RFC 9457 problem+json with a stable `type` and a
 | | Given | Then |
 |---|---|---|
 | A1 | A successful booking | `201`, and the response and the stored row carry `customer`, `vehicle`, `serviceType`, `technician`, `serviceBay`, `from`, `to` and `status: CONFIRMED`. |
-| — | Reading it back | `GET /api/v1/appointments/{id}` returns the same record. `GET /api/v1/appointments` lists the dealership's records by time window, status, technician or VIN, paged with `limit` and `offset` and a `page.total` that counts the filter. |
+| — | Reading it back | `GET /api/v1/appointments/{id}` returns the same record. `GET /api/v1/appointments` lists the dealership's records by time window, status, technician or vehicle, paged with `limit` and `offset` and a `page.total` that counts the filter. |
 | — | The record is written | An `APPOINTMENT_CONFIRMED` audit event and an `appointment.confirmed` outbox message are written **in the same transaction**, so neither can exist without the booking (ASM-16). |
 
 The record lives in PostgreSQL. The application restarting, or a second instance
@@ -331,7 +331,7 @@ API route sets `NO_SHOW`, `IN_PROGRESS` or `COMPLETED` yet.
 ### US-15 · Look up what can be booked
 
 > **As** a service advisor, **I want** the list of service types and vehicles
-> my dealership holds, **so that** I request with real codes and VINs (US-1)
+> my dealership holds, **so that** I request with real codes and vehicle ids (US-1)
 > rather than typing them from memory.
 
 `GET /api/v1/reference`. With no header it lists the dealerships, which is how a

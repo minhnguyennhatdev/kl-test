@@ -82,11 +82,11 @@ describe('paging the lists', () => {
   });
 
   describe('the workshop day', () => {
-    const book = (vin: string, time: string) =>
+    const book = (vehicleId: string, time: string) =>
       booking.book({
         idempotencyKey: randomUUID(),
         dealershipId: fx.dealershipId,
-        vin,
+        vehicleId,
         serviceTypeCode: 'INTERIM_SERVICE',
         desiredStart: at(time),
       });
@@ -102,7 +102,7 @@ describe('paging the lists', () => {
     // so none of them can lose a race and the order is the start order.
     const fill = async () => {
       for (const [index, time] of ['09:00', '10:00', '11:00', '12:00'].entries()) {
-        await book(fx.vins[index], time);
+        await book(fx.vehicleIds[index], time);
       }
     };
 
@@ -127,7 +127,7 @@ describe('paging the lists', () => {
     it('counts the filter, not the table', async () => {
       await fill();
 
-      const mine = await list({ limit: 1, vin: fx.vins[0] });
+      const mine = await list({ limit: 1, vehicleId: fx.vehicleIds[0] });
 
       expect(mine.appointments).toHaveLength(1);
       expect(mine.page.total).toBe(1);

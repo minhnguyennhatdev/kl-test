@@ -62,13 +62,13 @@ export async function createFixtures(pool: pg.Pool): Promise<Fixtures> {
   );
   const vehicle = await one<{ id: string }>(
     pool,
-    `INSERT INTO vehicle (vin, customer_id, make, model) VALUES ($1, $2, $3, $4) RETURNING id`,
-    ['WVWZZZ1KZAW000001', customer.id, 'Volkswagen', 'Golf'],
+    `INSERT INTO vehicle (customer_id, make, model) VALUES ($1, $2, $3) RETURNING id`,
+    [customer.id, 'Volkswagen', 'Golf'],
   );
   const otherVehicle = await one<{ id: string }>(
     pool,
-    `INSERT INTO vehicle (vin, customer_id, make, model) VALUES ($1, $2, $3, $4) RETURNING id`,
-    ['W0LXXXBEN00000004', customer.id, 'Vauxhall', 'Corsa'],
+    `INSERT INTO vehicle (customer_id, make, model) VALUES ($1, $2, $3) RETURNING id`,
+    [customer.id, 'Vauxhall', 'Corsa'],
   );
   const serviceType = await one<{ id: string }>(
     pool,
@@ -131,11 +131,11 @@ export function insertAppointment(
 export const at = (iso: string): Date => new Date(iso);
 
 /** Registers one more vehicle to the fixture customer, and returns its id. */
-export async function addVehicle(pool: pg.Pool, fixtures: Fixtures, vin: string): Promise<string> {
+export async function addVehicle(pool: pg.Pool, fixtures: Fixtures): Promise<string> {
   const row = await one<{ id: string }>(
     pool,
-    `INSERT INTO vehicle (vin, customer_id, make, model) VALUES ($1,$2,$3,$4) RETURNING id`,
-    [vin, fixtures.customerId, 'Seat', 'Leon'],
+    `INSERT INTO vehicle (customer_id, make, model) VALUES ($1,$2,$3) RETURNING id`,
+    [fixtures.customerId, 'Seat', 'Leon'],
   );
   return row.id;
 }

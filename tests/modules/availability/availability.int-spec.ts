@@ -77,7 +77,7 @@ describe('browsing availability', () => {
       const { appointment } = await booking.book({
         idempotencyKey: randomUUID(),
         dealershipId: fx.dealershipId,
-        vin: fx.vins[0],
+        vehicleId: fx.vehicleIds[0],
         serviceTypeCode: 'INTERIM_SERVICE',
         desiredStart: new Date(slot.startsAt),
       });
@@ -91,14 +91,14 @@ describe('browsing availability', () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[1],
+        vehicleId: fx.vehicleIds[1],
         from: at('09:00'),
         to: at('10:00'),
       });
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.priya,
         serviceBayId: fx.bays.two,
-        vin: fx.vins[2],
+        vehicleId: fx.vehicleIds[2],
         from: at('09:00'),
         to: at('10:00'),
       });
@@ -120,7 +120,7 @@ describe('browsing availability', () => {
       await occupy(db.pool, fx, {
         technicianId: fx.technicians.dave,
         serviceBayId: fx.bays.one,
-        vin: fx.vins[1],
+        vehicleId: fx.vehicleIds[1],
         from: at('11:00'),
         to: at('12:00'),
       });
