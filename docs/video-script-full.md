@@ -60,7 +60,7 @@ curl below, or you'll quietly book the wrong hour on camera.
 4. `docs/system-design.md`, scrolled to **§1.1 Layers inside the service**.
 5. `migrations/0004_appointments.sql`, scrolled to the first `EXCLUDE`.
 6. `docs/ai-collaboration.md`.
-7. `README.md`, scrolled to **Known limitations**.
+7. `docs/system-design.md`, scrolled to **Known limits** (end of §8).
 
 ### Shell variables, set off camera
 
@@ -369,7 +369,7 @@ docker compose logs api | grep <that id>
 
 ## 8:35 – 9:35 · What I learned, and what was hard
 
-**Screen:** `README.md`, **Known limitations**.
+**Screen:** `docs/system-design.md`, **Known limits** (end of §8).
 
 **Say:**
 
@@ -392,7 +392,7 @@ docker compose logs api | grep <that id>
 > the first thing I'd build is a matching pass over every candidate, so a busy
 > slot is never refused while an assignment exists.
 
-**Hold on the README for two seconds. Stop.**
+**Hold on the known limits for two seconds. Stop.**
 
 ---
 

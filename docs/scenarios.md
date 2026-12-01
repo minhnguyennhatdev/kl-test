@@ -328,7 +328,7 @@ bug lived on. A fixture chosen for comfort tests the comfortable case.
 
 | ID | Why there is no evidence |
 |---|---|
-| D4 · overrun cascade | Not built. A job that runs long should push the rest of the bay's day; deciding *what* it pushes is a product question this brief does not answer, and guessing it would be worse than leaving the seam. Listed in the README's known limitations. |
+| D4 · overrun cascade | Not built. A job that runs long should push the rest of the bay's day; deciding *what* it pushes is a product question this brief does not answer, and guessing it would be worse than leaving the seam. Listed in the [known limits](system-design.md#8-building-for-the-future). |
 | F1 · technician sickness | The blackout path F2 proves is the same path — a blackout over a technician removes their starts exactly as a bay's does. What is missing is *bulk reassignment* of the appointments already booked against them, which is out of scope and said so. |
 | F4 · a week × 12 bays × 20 technicians | Cut, because a wall-clock assertion on a laptop measures the laptop. Replaced by a test that pins the thing that actually degrades: the **number of queries**, which is fixed whether the window is an hour or a week. |
 | B5 · greedy assignment | Has a test, but it asserts the *limitation*: assignment is greedy and the candidate list is capped, so a feasible pair beyond the cap is missed. The test fails if that ever silently changes. |

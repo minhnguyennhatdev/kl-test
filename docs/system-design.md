@@ -14,6 +14,8 @@ layer. It covers everything the brief asks of a System Design Document:
 | How GenAI assisted the design phase | [§6](#6-how-genai-was-used-in-the-design-phase) |
 | Assumptions made where a requirement is unclear | [§7](#7-ambiguities-and-assumptions) |
 | Scalability, performance, reliability, maintainability ("build for the future") | [§8](#8-building-for-the-future) |
+| Where each file lives | [§1.3](#13-code-layout) |
+| What the tests prove | [§9](#9-tests) |
 
 The brief's three core requirements map to the code like this:
 
@@ -91,7 +93,7 @@ vehicle one ([§2.3](#23-the-invariant-underneath-both)).*
                                ▼
  ┌────────────────────────────────────────────────────────────────────────────┐
  │  PostgreSQL 16 — schema = migrations/*.sql (forward-only, hand-written)    │
- │  appointment: 3 × EXCLUDE USING gist (technician | bay | vehicle, slot &&) │
+ │  appointment: 2 × EXCLUDE USING gist (technician | bay, slot &&)          │
  └────────────────────────────────────────────────────────────────────────────┘
 
  Outside the request path:  cli/migrate · cli/seed · cli/openapi · scripts/race.ts
@@ -122,6 +124,83 @@ Three rules keep this graph healthy:
 Services are plain `@Injectable()` classes, injected by class, with no interface
 tokens ([ADR 0001](adr/0001-layering.md)).
 
+### 1.3 Code layout
+
+```
+src/
+├── app.module.ts            RootModules + FeatureModules
+├── main.ts                  bootstrap → useLogger → appConfig → listen
+├── commons/                 cross-cutting; knows about no feature
+│   ├── constants/           time constants, SQLSTATEs, the error-code catalogue
+│   ├── dtos/                shared page query (limit, offset)
+│   ├── exceptions/          DomainError
+│   ├── filters/             problem+json
+│   ├── interceptors/        RED metrics, labelled by route pattern
+│   ├── modules/
+│   │   ├── clock/           ClockService
+│   │   ├── correlation/     AsyncLocalStorage request context
+│   │   ├── logger/          SystemLogger (Pino)
+│   │   ├── metrics/         MetricsService (Prometheus)
+│   │   └── openapi/         generated contract, and the demo harness route
+│   └── time/                pure: half-open TimeSlot algebra, IANA zone helpers
+├── configs/
+│   ├── configuration.ts     frozen `config`, Zod-validated at import
+│   ├── root.config.ts       RootModules
+│   ├── app.config.ts        global prefix, shutdown hooks
+│   └── route.config.ts      ROUTER — every path in one place
+├── databases/
+│   └── postgres/            postgres.module · data-source · entities (TypeORM)
+│                            migrator · range
+├── modules/
+│   ├── health/              liveness and readiness
+│   ├── reference/           the catalogue a booking is assembled from
+│   ├── availability/        the advisory read side: free starts, alternatives,
+│   │                        and the dealership calendar both come from
+│   │   ├── availability.module.ts    exports AvailabilityService only
+│   │   ├── availability.types.ts     queries, ServiceContext, calendar shapes
+│   │   ├── availability.controller.ts · .service.ts · .repository.ts
+│   │   ├── dtos/            Zod schemas; the OpenAPI document is generated from these
+│   │   └── domain/          pure: opening hours, slot arithmetic
+│   └── appointment/         the authoritative write side: book, move, cancel, read
+│       ├── appointment.module.ts     imports AvailabilityModule
+│       ├── appointment.types.ts      commands, results, repository shapes
+│       ├── appointment.controller.ts · appointment.service.ts · appointment.repository.ts
+│       ├── dtos/
+│       └── domain/          pure: booking policy, status machine, qualification,
+│                            assignment
+└── cli/                     migrate, seed, openapi — compiled so they ship in the image
+
+migrations/                  plain forward-only SQL. 0004 holds the invariant;
+                             0007 and 0008 simplify the vehicle (ASM-17)
+tests/                       mirrors src/ path for path
+├── *.spec.ts                unit and property — no Docker, ~300ms
+├── *.int-spec.ts            real PostgreSQL via Testcontainers
+└── support/                 container bootstrap, fixtures, service wiring, test doubles
+scripts/race.ts              the committed concurrency proof
+harness/index.html           one-file demo client, served at /harness
+requests.http                worked examples, ready to send from an editor
+docs/
+├── system-design.md         how a request flows from API to database
+├── user-stories.md          the brief's requirements as stories, and what proves them
+├── scenarios.md             every scenario, what proves it, captured output
+├── build-plan.md            the plan, test matrix and cut lines it was built from
+├── ai-collaboration.md      how AI was used, phase by phase
+├── video-script*.md         the walkthrough, short and full
+├── api/openapi.json         generated; a test fails if it drifts
+├── images/                  the diagrams in system-design.md
+└── adr/                     why, not what
+```
+
+The layout and the naming follow the house kit,
+[`minhnguyennhatdev/NESTJS-KIT`](https://github.com/minhnguyennhatdev/NESTJS-KIT):
+`commons/` · `configs/` · `databases/<engine>/` · `modules/<feature>/`, the
+`RootModules` / `FeatureModules` split, `appConfig(app)` and `ROUTER`. Services
+are plain `@Injectable()` classes injected by class, without the kit's interface +
+`Symbol` token + `implements/` indirection. Imports go
+through `@app`, `@commons/*`, `@configs/*`, `@databases/*` and `@modules/*`.
+[ADR 0001](adr/0001-layering.md) records what was adopted, what was adapted
+for this stack, and why.
+
 ---
 
 ## 2. Core business modules
@@ -129,8 +208,8 @@ tokens ([ADR 0001](adr/0001-layering.md)).
 This section covers the two modules that hold the business logic:
 `availability` answers "when could this job happen?", and `appointment` books,
 moves and cancels. The rest of the code is plumbing (bootstrap, logging,
-metrics, the reference catalogue, health checks, CLIs) and is described in the
-[README](../README.md).
+metrics, the reference catalogue, health checks, CLIs); [§1.3](#13-code-layout)
+says where each piece lives.
 
 ### 2.1 `modules/availability`: the advisory read side
 
@@ -753,3 +832,69 @@ maintainability and observability. Observability is §5; the other four follow.
 - Nothing relays the outbox yet.
 - A sick technician's booked jobs aren't reassigned (F1).
 - Auth is stubbed.
+- Idempotency keys are never cleaned up; a retention job is noted, not written.
+- No tracing: cut on purpose ([ADR 0006](adr/0006-generated-contract-and-cut-tracing.md)).
+
+---
+
+## 9. Tests
+
+### The invariant, proved without application code
+
+`tests/databases/postgres/appointment-constraints.int-spec.ts` contains **no
+application code**. It asserts that the database by itself cannot hold a double-booked
+workshop:
+
+- back-to-back bookings (09:00–10:00 then 10:00–11:00) are **accepted** — ranges
+  are half-open `[start, end)`, so adjacency is not overlap;
+- overlapping bookings are rejected for the **technician** and the **bay**
+  independently; the same **vehicle** may overlap itself, because a car is not a
+  held resource;
+- a booking whose *tail* runs into an existing one is rejected, even though its
+  start time is free;
+- a turnaround buffer blocks a literally adjacent booking, through the same
+  mechanism rather than a second code path;
+- cancelling releases the slot; a **no-show does not**;
+- **twelve simultaneous bookings for one slot produce exactly one row** and eleven
+  `23P01`s;
+- two open transactions competing for one technician serialise, and the loser is
+  rejected rather than reading stale availability.
+
+```
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+```
+
+### The rules, and why they are pure
+
+The rules live in three pure folders, and nothing else lives there: `src/commons/time/`
+(time primitives), `src/modules/availability/domain/` and
+`src/modules/appointment/domain/`. No Nest decorator, no I/O, no call to `Date.now()`
+— time arrives through the injected `ClockService` — so all of it is exercised
+without Docker in under a second.
+
+| Module | Rule it owns |
+|---|---|
+| `commons/time/time-slot.ts` | Half-open `[start, end)` interval algebra: overlap, adjacency, containment, turnaround buffers. Durations are added in absolute milliseconds. |
+| `commons/time/zone.ts` | The only place wall-clock time meets absolute time, through the dealership's IANA zone. |
+| `availability/domain/opening-hours.ts` | Weekly windows, lunch splits, dated exceptions. A job must fit inside **one** window. |
+| `appointment/domain/qualification.ts` | Set containment of skills and capabilities, with the missing items reported for the error response. |
+| `appointment/domain/booking-policy.ts` | Lead time, booking horizon, single-calendar-day, shift coverage, the service-to-blocking-range conversion. |
+| `appointment/domain/appointment-status.ts` | The status machine, and `holdsResources()` mirroring the exclusion-constraint predicate. |
+
+Two of those tests are worth calling out:
+
+- **Daylight saving.** A two-hour job starting 00:30 on the spring-forward morning
+  ends at 03:30 on the wall clock and 02:30 on the stopwatch; on the autumn-back
+  morning the same job ends at 01:30 on the wall clock. Both still bill two hours of
+  a technician's time. The workshop sells the stopwatch, not the clock.
+- **Property-based interval laws.** `time-slot.property.spec.ts` asserts over
+  thousands of generated slots that overlap is symmetric, adjacency never overlaps,
+  containment implies overlap and is transitive, and extending a slot never moves
+  its start. The failure mode of interval code is a silent off-by-one, which
+  example tests only catch at the boundaries someone thought of.
+
+The suite was checked against a deliberate regression: changing `overlaps()` from
+`<` to `<=` — the classic half-open mistake, which would reject every back-to-back
+booking in the workshop — turns three tests red, one of them the property test.
+A green suite here means something.

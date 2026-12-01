@@ -343,7 +343,7 @@ and vehicles; `search` narrows the vehicles and `limit` caps the list.
 > appointments after it, **so that** those customers are told in time.
 
 **Not built (D4).** Deciding *what* an overrun moves is a product question the
-brief doesn't answer. It is listed in the README's known limitations.
+brief doesn't answer. It is listed in the [known limits](system-design.md#8-building-for-the-future).
 
 ---
 

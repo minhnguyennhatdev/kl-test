@@ -7,8 +7,8 @@ command below is real.
 **Before recording:** `docker compose down -v && docker compose up --build -d`,
 then wait for `/readyz`. Have these open: a title card or camera, a terminal, the
 harness at <http://localhost:3000/harness>, `docs/system-design.md` §1.1,
-`migrations/0004_appointments.sql`, `docs/ai-collaboration.md`, and the README's
-Known limitations.
+`migrations/0004_appointments.sql`, `docs/ai-collaboration.md`, and the known
+limits at the end of `docs/system-design.md` §8.
 
 | Brief asks for | Segment |
 |---|---|

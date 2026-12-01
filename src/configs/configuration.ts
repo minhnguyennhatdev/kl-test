@@ -61,7 +61,7 @@ export const config = Object.freeze({
     MIN_LEAD_MINUTES: env.BOOKING_MIN_LEAD_MINUTES,
     HORIZON_DAYS: env.BOOKING_HORIZON_DAYS,
     // Every attempt past the first costs a savepoint and an insert. A feasible
-    // pair beyond this cap is never tried — see “Known limitations” in README.md.
+    // pair beyond this cap is never tried — see the known limits in docs/system-design.md §8.
     MAX_CANDIDATE_PAIRS: env.BOOKING_MAX_CANDIDATE_PAIRS,
     // How long one insert may wait on a contended slot before giving up and
     // trying the next technician. Must stay well under the statement timeout.
