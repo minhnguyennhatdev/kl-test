@@ -99,6 +99,7 @@ src/
 ├── main.ts                  bootstrap → useLogger → appConfig → listen
 ├── commons/                 cross-cutting; knows about no feature
 │   ├── constants/           time constants, SQLSTATEs, the error-code catalogue
+│   ├── dtos/                shared page query (limit, offset)
 │   ├── exceptions/          DomainError
 │   ├── filters/             problem+json
 │   ├── interceptors/        RED metrics, labelled by route pattern
@@ -115,8 +116,8 @@ src/
 │   ├── app.config.ts        global prefix, shutdown hooks
 │   └── route.config.ts      ROUTER — every path in one place
 ├── databases/
-│   └── postgres/            postgres.module · postgres.providers
-│                            schema · migrator · range
+│   └── postgres/            postgres.module · data-source · entities (TypeORM)
+│                            migrator · range
 ├── modules/
 │   ├── health/              liveness and readiness
 │   ├── reference/           the catalogue a booking is assembled from
@@ -132,22 +133,28 @@ src/
 │       ├── appointment.types.ts      commands, results, repository shapes
 │       ├── appointment.controller.ts · appointment.service.ts · appointment.repository.ts
 │       ├── dtos/
-│       └── domain/          pure: booking policy, status machine, assignment
+│       └── domain/          pure: booking policy, status machine, qualification,
+│                            assignment
 └── cli/                     migrate, seed, openapi — compiled so they ship in the image
 
-migrations/                  plain forward-only SQL. 0004 holds the invariant
+migrations/                  plain forward-only SQL. 0004 holds the invariant;
+                             0007 and 0008 simplify the vehicle (ASM-17)
 tests/                       mirrors src/ path for path
 ├── *.spec.ts                unit and property — no Docker, ~300ms
 ├── *.int-spec.ts            real PostgreSQL via Testcontainers
 └── support/                 container bootstrap, fixtures, service wiring, test doubles
 scripts/race.ts              the committed concurrency proof
 harness/index.html           one-file demo client, served at /harness
+requests.http                worked examples, ready to send from an editor
 docs/
 ├── system-design.md         how a request flows from API to database
 ├── user-stories.md          the brief's requirements as stories, and what proves them
 ├── scenarios.md             every scenario, what proves it, captured output
+├── build-plan.md            the plan, test matrix and cut lines it was built from
 ├── ai-collaboration.md      how AI was used, phase by phase
+├── video-script*.md         the walkthrough, short and full
 ├── api/openapi.json         generated; a test fails if it drifts
+├── images/                  the diagrams in system-design.md
 └── adr/                     why, not what
 ```
 
