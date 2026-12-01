@@ -348,4 +348,4 @@ bug lived on. A fixture chosen for comfort tests the comfortable case.
 | [`kl-test-ui`](https://github.com/minhnguyennhatdev/kl-test-ui) | The Next.js front end: filters in the URL, server-side paging, full slots greyed out, refusals as toasts carrying their alternatives and correlation id. |
 | `x-correlation-id` | On every response, including every problem document above, and on every log line the request produced. |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, types, unit, integration — in that order, on every push. The integration job brings up its own PostgreSQL through Testcontainers, so it is the same database the suite uses locally. |
-| [`docs/ai-collaboration.md`](ai-collaboration.md) | A dated log written while building, including the three times the AI was confidently wrong and what caught it. |
+| [`docs/ai-collaboration.md`](ai-collaboration.md) | How AI was used in each phase, from user stories to these docs, including the times it was confidently wrong and what caught it. |

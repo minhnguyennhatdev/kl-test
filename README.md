@@ -146,7 +146,7 @@ docs/
 ├── system-design.md         how a request flows from API to database
 ├── user-stories.md          the brief's requirements as stories, and what proves them
 ├── scenarios.md             every scenario, what proves it, captured output
-├── ai-collaboration.md      dated log, written while building
+├── ai-collaboration.md      how AI was used, phase by phase
 ├── api/openapi.json         generated; a test fails if it drifts
 └── adr/                     why, not what
 ```
@@ -413,9 +413,9 @@ The ones that shape the schema:
 
 ## AI Collaboration Narrative
 
-Full dated log, written while building, with the prompt, what came back, the
-verdict and how it was checked:
-[`docs/ai-collaboration.md`](docs/ai-collaboration.md).
+How AI was used in each phase (user stories, system design, scenarios, plan,
+execution, testing and docs), with what it produced, what was changed and how it
+was checked: [`docs/ai-collaboration.md`](docs/ai-collaboration.md).
 
 **Strategy.** The AI was directed as a design adversary before being used as a
 code generator. It decomposed the scenario into 36 test scenarios and 18

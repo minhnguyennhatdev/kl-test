@@ -580,8 +580,8 @@ ever joins the path.
 
 ## 6. How GenAI was used in the design phase
 
-The full dated log, written while building, is
-[`ai-collaboration.md`](ai-collaboration.md). This section summarises how the AI
+How AI was used in every phase, from user stories to testing and docs, is in
+[`ai-collaboration.md`](ai-collaboration.md). This section summarises how it
 shaped the *design*.
 
 **Working rule:** no business rule is accepted until a test exists that fails
