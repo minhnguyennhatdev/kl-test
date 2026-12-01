@@ -136,8 +136,8 @@ name it.
 
 > But the rule that matters isn't in any of that. It's in the schema.
 >
-> Three exclusion constraints. One technician can't overlap themselves, one bay
-> can't overlap itself, and one vehicle can't be in two places at once. A double
+> Two exclusion constraints. One technician can't overlap themselves, and one
+> bay can't overlap itself. A double
 > booking isn't something the code checks for. It's a row Postgres refuses to
 > store, whether it comes from this service, a future admin tool, a migration,
 > or someone in psql at two in the morning.
@@ -212,15 +212,14 @@ slots**, and say this while it loads:
 > Not a technician, not a bay: it assigned them. And the overlapping rows dropped
 > from four to three.
 
-### The vehicle constraint (4:15)
+### The same car twice (4:15)
 
-**Same Golf, click 09:30, Book.** The result is `409 vehicle-already-booked`.
+**Same Golf, click 09:30, Book.** The result is `201`.
 
-> Same car, overlapping time. There's a free technician and a free bay. What
-> refused it is the vehicle constraint: a car can't be on two ramps.
->
-> This is problem-JSON, RFC 9457. The client branches on `type`, never on the
-> English.
+> Same car, overlapping time, and it books. The brief holds a bay and a
+> technician for the job, not the car, so there's no vehicle check: a second job
+> on the same visit is fine. There was a free technician and a free bay, so it
+> got them.
 
 ### The race a list can't see (4:30)
 
@@ -299,7 +298,7 @@ mid-sentence:**
 > told why, in machine-readable form.
 >
 > Then the script asks the *database*, not the service that just wrote to it,
-> whether any technician, bay or vehicle is double-booked. Zero.
+> whether any technician or bay is double-booked. Zero.
 >
 > This script is committed. It isn't a rehearsed demo; it's a test you can re-run.
 

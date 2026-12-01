@@ -41,7 +41,7 @@ npm run race    # the concurrency proof, over HTTP, against docker compose
 
   PASSED
     - winners matched the advertised capacity exactly
-    - the database holds no double-booked technician, bay or vehicle
+    - the database holds no double-booked technician or bay
     - 20 losers were told why, in machine-readable form
 ```
 
@@ -79,9 +79,9 @@ npm run race    # the concurrency proof, over HTTP, against docker compose
 | B1 | Technician free, no bay → `no-bay-available` | [`booking:208`](../tests/modules/appointment/booking.int-spec.ts#L208) |
 | B2 | Bay free, no *qualified* technician → `no-qualified-technician` | [`booking:187`](../tests/modules/appointment/booking.int-spec.ts#L187) |
 | B3 | Tail overlap: the start is free, the duration does not fit | [`time-slot:37`](../tests/commons/time/time-slot.spec.ts#L37) · [`constraints:75`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L75) |
-| B4 ★ | N concurrent requests for the last slot → one row | [`constraints:211`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L211) twelve inserts, eleven `23P01` · [`booking:361`](../tests/modules/appointment/booking.int-spec.ts#L361) · [`scripts/race.ts`](../scripts/race.ts) |
+| B4 ★ | N concurrent requests for the last slot → one row | [`constraints:209`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L209) twelve inserts, eleven `23P01` · [`booking:360`](../tests/modules/appointment/booking.int-spec.ts#L360) · [`scripts/race.ts`](../scripts/race.ts) |
 | B5 | Greedy assignment falsely rejects a feasible pair | [`lifecycle:377`](../tests/modules/appointment/lifecycle.int-spec.ts#L377) — a test that **documents a known limitation** |
-| B6 | A turnaround buffer rejects a literally adjacent booking | [`time-slot:78`](../tests/commons/time/time-slot.spec.ts#L78) · [`booking-policy:35`](../tests/modules/appointment/domain/booking-policy.spec.ts#L35) · [`constraints:119`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L119) |
+| B6 | A turnaround buffer rejects a literally adjacent booking | [`time-slot:78`](../tests/commons/time/time-slot.spec.ts#L78) · [`booking-policy:35`](../tests/modules/appointment/domain/booking-policy.spec.ts#L35) · [`constraints:117`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L117) |
 | B7 | A skill nobody holds is permanent, not "try later" | [`booking:218`](../tests/modules/appointment/booking.int-spec.ts#L218) skill · [`booking:224`](../tests/modules/appointment/booking.int-spec.ts#L224) equipment |
 | C1 | Starts before the dealership opens | [`opening-hours:82`](../tests/modules/availability/domain/opening-hours.spec.ts#L82) · [`booking:260`](../tests/modules/appointment/booking.int-spec.ts#L260) |
 | C2 | Starts open, finishes after closing | [`opening-hours:88`](../tests/modules/availability/domain/opening-hours.spec.ts#L88) · [`booking:266`](../tests/modules/appointment/booking.int-spec.ts#L266) |
@@ -91,24 +91,24 @@ npm run race    # the concurrency proof, over HTTP, against docker compose
 | C6 | A start in the past | [`booking-policy:59`](../tests/modules/appointment/domain/booking-policy.spec.ts#L59) |
 | C7 | Minimum lead time and maximum horizon | [`booking-policy:65`](../tests/modules/appointment/domain/booking-policy.spec.ts#L65) including the boundary · [`booking:272`](../tests/modules/appointment/booking.int-spec.ts#L272) |
 | C8 | A service spanning two calendar days | [`booking-policy:97`](../tests/modules/appointment/domain/booking-policy.spec.ts#L97) |
-| D1 ★ | Cancel → the slot is immediately rebookable | [`lifecycle:79`](../tests/modules/appointment/lifecycle.int-spec.ts#L79) six tests · [`constraints:138`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L138) in SQL alone |
+| D1 ★ | Cancel → the slot is immediately rebookable | [`lifecycle:79`](../tests/modules/appointment/lifecycle.int-spec.ts#L79) six tests · [`constraints:136`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L136) in SQL alone |
 | D2 | Reschedule is atomic and ignores the slot it is vacating | [`lifecycle:189`](../tests/modules/appointment/lifecycle.int-spec.ts#L189) nine tests |
-| D3 | A no-show does **not** free the slot | [`lifecycle:173`](../tests/modules/appointment/lifecycle.int-spec.ts#L173) · [`constraints:155`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L155) |
+| D3 | A no-show does **not** free the slot | [`lifecycle:173`](../tests/modules/appointment/lifecycle.int-spec.ts#L173) · [`constraints:153`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L153) |
 | D4 | Overrun cascade | **nothing.** Not built — see §5 |
 | D5 | Illegal status transitions | [`appointment-status:33`](../tests/modules/appointment/domain/appointment-status.spec.ts#L33) every illegal pair · [`lifecycle:141`](../tests/modules/appointment/lifecycle.int-spec.ts#L141) |
 | E1 | Unknown vehicle, or a vehicle this dealership does not hold | [`booking:232`](../tests/modules/appointment/booking.int-spec.ts#L232) · [`booking:238`](../tests/modules/appointment/booking.int-spec.ts#L238) without admitting it exists |
 | E2 | A service type this dealership does not offer | [`booking:246`](../tests/modules/appointment/booking.int-spec.ts#L246) |
-| E3 | The same vehicle in two places → the database refuses | [`constraints:104`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L104) · [`booking:280`](../tests/modules/appointment/booking.int-spec.ts#L280) |
-| E4 ★ | A duplicate submit replays and creates nothing | [`booking:296`](../tests/modules/appointment/booking.int-spec.ts#L296) five tests, including the retry of a booking that took the last pair — see §4 |
+| E3 | The same vehicle at an overlapping time → booked, because a vehicle is not a held resource | [`constraints:104`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L104) · [`booking:280`](../tests/modules/appointment/booking.int-spec.ts#L280) |
+| E4 ★ | A duplicate submit replays and creates nothing | [`booking:295`](../tests/modules/appointment/booking.int-spec.ts#L295) five tests, including the retry of a booking that took the last pair — see §4 |
 | E5 | Malformed input, every problem reported at once | [`time-slot:51`](../tests/commons/time/time-slot.spec.ts#L51) · [`book-appointment.dto:33`](../tests/modules/appointment/dtos/book-appointment.dto.spec.ts#L33) |
 | F1 | Technician sickness | shares F2's blackout path; bulk reassignment is out of scope |
 | F2 | A bay blackout behaves exactly like a booking | [`availability:143`](../tests/modules/availability/availability.int-spec.ts#L141) removes the starts it covers, and no others |
 | F3 | Dealer A cannot read or book dealer B | [`availability:225`](../tests/modules/availability/availability.int-spec.ts#L234) · [`booking:252`](../tests/modules/appointment/booking.int-spec.ts#L252) · [`lifecycle:153`](../tests/modules/appointment/lifecycle.int-spec.ts#L153) · [`lifecycle:315`](../tests/modules/appointment/lifecycle.int-spec.ts#L315) |
 | F4 | A week × 12 bays × 20 technicians stays cheap | cut, and replaced by [`availability:201`](../tests/modules/availability/availability.int-spec.ts#L210) costs the same for a week as for an hour |
 | G1 | A failure mid-booking leaves no row and emits no event | [`booking:103`](../tests/modules/appointment/booking.int-spec.ts#L103) no row, no event, no claimed key |
-| G2 | A conflict on candidate #1 does not poison the transaction | [`booking:426`](../tests/modules/appointment/booking.int-spec.ts#L426) books the next pair in the same transaction |
-| G3 | Stale availability offering a gone slot fails cleanly | [`booking:403`](../tests/modules/appointment/booking.int-spec.ts#L403) |
-| G4 | Two bookings reaching for each other's resources deadlock | [`constraints:243`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L243) the loser retries |
+| G2 | A conflict on candidate #1 does not poison the transaction | [`booking:425`](../tests/modules/appointment/booking.int-spec.ts#L425) books the next pair in the same transaction |
+| G3 | Stale availability offering a gone slot fails cleanly | [`booking:402`](../tests/modules/appointment/booking.int-spec.ts#L402) |
+| G4 | Two bookings reaching for each other's resources deadlock | [`constraints:241`](../tests/databases/postgres/appointment-constraints.int-spec.ts#L241) the loser retries |
 | — | Property: no two accepted bookings for one resource overlap | [`time-slot.property.spec.ts`](../tests/commons/time/time-slot.property.spec.ts) |
 | ASM-1 | A preferred technician is a hint, never a guarantee | [`assignment-strategy:24`](../tests/modules/appointment/domain/assignment-strategy.spec.ts#L27) · [`booking:160`](../tests/modules/appointment/booking.int-spec.ts#L160) · [`booking:176`](../tests/modules/appointment/booking.int-spec.ts#L176) never over qualification |
 | ASM-3 | A refusal carries the nearest bookable alternatives | [`lifecycle:328`](../tests/modules/appointment/lifecycle.int-spec.ts#L328) and offers none when the job is impossible |
@@ -170,14 +170,10 @@ POST /appointments  2026-12-09T10:00:00.000Z  ->  201
 
 ### E3 · the same car, an overlapping time, a different job
 
-```
-POST /appointments  INTERIM_SERVICE 2026-12-09T09:00Z  ->  409
-{"type":"vehicle-already-booked","status":409,
- "detail":"This vehicle already has an appointment that overlaps the requested time"}
-```
-
-A different technician and a different bay were free. The vehicle exclusion
-constraint is what refused it — a car cannot be on two ramps at once.
+Booked. A different technician and a different bay were free, and since `0008`
+nothing else is checked: a vehicle is not a held resource (ASM-17). Until then a
+third exclusion constraint refused this with `409 vehicle-already-booked`; the
+capture below still shows two of those, because it was taken before `0008`.
 
 ### D1 · cancel, and read the slot again
 
@@ -286,7 +282,7 @@ planner stands in front of. When the original booking consumed the last pair the
 planner refused the retry first — and a planner cannot tell a retry from a rival.
 Only the key can.
 
-The test at [`booking:297`](../tests/modules/appointment/booking.int-spec.ts#L297)
+The test at [`booking:296`](../tests/modules/appointment/booking.int-spec.ts#L296)
 passed throughout, because its fixture has spare capacity and the replay path was
 always reachable in it. A double-clicked button on a specialist job — the case
 idempotency exists for — was the case that did not work.
@@ -295,7 +291,7 @@ idempotency exists for — was the case that did not work.
 
 `book()` reads the key before it plans anything and answers from it when the key
 is `COMPLETED`
-([`appointment.service.ts:89`](../src/modules/appointment/appointment.service.ts#L89)).
+([`appointment.service.ts:87`](../src/modules/appointment/appointment.service.ts#L87)).
 The transactional claim is untouched and still does the real work: an uncommitted
 claim is invisible to that read, so two simultaneous retries still meet at the
 unique index rather than at the lookup. One primary-key read per booking buys it.
@@ -312,9 +308,9 @@ still refused exactly as before. The fix recognises retries, it does not swallow
 conflicts.
 
 Two tests now cover it, and both fail if the lookup is removed —
-[`booking:314`](../tests/modules/appointment/booking.int-spec.ts#L314) replays
+[`booking:313`](../tests/modules/appointment/booking.int-spec.ts#L313) replays
 although the booking took the last pair, and
-[`booking:336`](../tests/modules/appointment/booking.int-spec.ts#L336) keeps a
+[`booking:335`](../tests/modules/appointment/booking.int-spec.ts#L335) keeps a
 reused key an `idempotency-key-reused` rather than letting the full slot answer
 for it. [ADR 0004](adr/0004-idempotent-booking.md) carries the amendment.
 

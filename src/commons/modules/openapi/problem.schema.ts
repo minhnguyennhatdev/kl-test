@@ -30,8 +30,7 @@ export const problemSchema = z.looseObject({
   correlationId: z.string().optional(),
   /**
    * On a 409 the workshop could do the job, just not then — so it offers the
-   * nearest starts it can. Absent on a vehicle clash, which availability has no
-   * way to advise on.
+   * nearest starts it can.
    */
   alternatives: z.array(availabilitySlotViewSchema).optional(),
 });

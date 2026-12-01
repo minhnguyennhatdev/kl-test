@@ -199,10 +199,7 @@ export function buildOpenApiDocument(): Json {
             '400': problem('No Idempotency-Key.'),
             '403': problem('Booking into another dealership.'),
             '404': problem('No such dealership or vehicle here.'),
-            '409': problem(
-              'Not then. Carries the nearest bookable starts in `alternatives`, ' +
-                'except for a vehicle clash, which availability cannot advise on.',
-            ),
+            '409': problem('Not then. Carries the nearest bookable starts in `alternatives`.'),
             '422': problem('Never: the calendar, or a skill or capability nobody has.'),
           },
         },

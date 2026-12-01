@@ -101,19 +101,17 @@ describe('appointment overlap invariants', () => {
     );
   });
 
-  it('E3 · rejects the same vehicle in two places at once', async () => {
+  it('E3 · lets the same vehicle overlap, on a different technician and bay', async () => {
     await insertAppointment(db.pool, fx, { start: nine, end: ten });
 
-    // Different technician, different bay — and still impossible.
-    await expectRejected(
-      insertAppointment(db.pool, fx, {
-        start: halfPastNine,
-        end: halfPastTen,
-        technicianId: fx.otherTechnicianId,
-        serviceBayId: fx.otherBayId,
-      }),
-      EXCLUSION_VIOLATION,
-    );
+    // Only technicians and bays are held exclusively (0008 dropped the vehicle
+    // constraint), so the same car can have two jobs at once.
+    await insertAppointment(db.pool, fx, {
+      start: halfPastNine,
+      end: halfPastTen,
+      technicianId: fx.otherTechnicianId,
+      serviceBayId: fx.otherBayId,
+    });
   });
 
   it('B6 · a turnaround buffer blocks a literally adjacent booking', async () => {

@@ -43,9 +43,7 @@ import type { ServiceContext } from '@modules/availability/availability.types.js
 
 /**
  * Failures worth answering with alternatives: the dealership could do this job,
- * just not then. A vehicle clash is deliberately absent — availability knows
- * about technicians and bays, not about where that car already is, so any slot
- * it suggested could fail for exactly the same reason.
+ * just not then.
  */
 const WORTH_SUGGESTING: ReadonlySet<DomainErrorCode> = new Set([
   DOMAIN_ERROR.NO_QUALIFIED_TECHNICIAN,

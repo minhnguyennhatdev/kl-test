@@ -197,10 +197,10 @@ literal reading, lets two concurrent requests both pass the check
 | G2 | The first technician picked is taken a moment earlier | The next technician and bay are tried within the same request. |
 | G3 | The advisor books a start their list still shows, which someone just took | A clean `409` with alternatives. Never a `500`, and never a double booking. |
 | G4 | Two bookings reach for each other's resources and deadlock | The losing transaction is retried, and the result is still correct. |
-| E3 | The same car is booked into two overlapping jobs | `409 vehicle-already-booked`. A car can't be on two ramps at once (ASM-17). |
-| Property | Any sequence of accepted bookings | No two overlap on any technician, bay or vehicle. |
+| E3 | The same car is booked into two overlapping jobs, on a free technician and bay | `201`. A vehicle is not a held resource (ASM-17). |
+| Property | Any sequence of accepted bookings | No two overlap on any technician or bay. |
 
-This holds even for writes that don't come through this API. Three exclusion
+This holds even for writes that don't come through this API. Two exclusion
 constraints in `migrations/0004_appointments.sql` enforce it, and
 `scripts/race.ts` demonstrates it over HTTP.
 
@@ -214,7 +214,6 @@ constraints in `migrations/0004_appointments.sql` enforce it, and
 |---|---|---|
 | ASM-3 | A refusal because something is busy (`no-qualified-technician`, `no-bay-available`, `slot-unavailable`) | `409` with up to three `alternatives`: the nearest starts that still have capacity. |
 | ASM-3 | The advisor books one of those alternatives | `201`. The first alternative can start exactly when the winning booking ends. |
-| E3 | A refusal because this car is already booked | `409` with **no** alternatives, because availability doesn't know where that car is booked, so any suggestion could fail the same way. |
 | B7, C1–C8 | A refusal that no other time would fix | `422` with no alternatives. |
 
 Every refusal is RFC 9457 problem+json with a stable `type` and a

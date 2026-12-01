@@ -335,7 +335,7 @@
             }
           },
           "409": {
-            "description": "Not then. Carries the nearest bookable starts in `alternatives`, except for a vehicle clash, which availability cannot advise on.",
+            "description": "Not then. Carries the nearest bookable starts in `alternatives`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1703,7 +1703,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "description": "Stable, machine-readable reason. Domain values: appointment-not-found, availability-window-too-wide, beyond-booking-horizon, dealership-not-found, dealership-scope-violation, idempotency-key-required, idempotency-key-reused, idempotent-request-in-flight, illegal-status-transition, invalid-time-slot, lead-time-violation, no-bay-available, no-capable-bay, no-qualified-technician, no-skilled-technician, outside-opening-hours, outside-technician-shift, service-not-offered, service-spans-multiple-days, slot-unavailable, start-in-the-past, vehicle-already-booked, vehicle-not-found. Anything else is a slugified HTTP status."
+            "description": "Stable, machine-readable reason. Domain values: appointment-not-found, availability-window-too-wide, beyond-booking-horizon, dealership-not-found, dealership-scope-violation, idempotency-key-required, idempotency-key-reused, idempotent-request-in-flight, illegal-status-transition, invalid-time-slot, lead-time-violation, no-bay-available, no-capable-bay, no-qualified-technician, no-skilled-technician, outside-opening-hours, outside-technician-shift, service-not-offered, service-spans-multiple-days, slot-unavailable, start-in-the-past, vehicle-not-found. Anything else is a slugified HTTP status."
           },
           "title": {
             "type": "string"

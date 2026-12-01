@@ -1,6 +1,6 @@
 # ADR 0002 — The booking invariant lives in the schema
 
-**Status:** accepted · **Date:** 2026-11-26
+**Status:** accepted, amended 2026-12-01 (the vehicle constraint was dropped; see below) · **Date:** 2026-11-26
 
 ## Context
 
@@ -64,6 +64,15 @@ cannot be on two ramps at once — and costs three lines.
 - PostgreSQL is now a hard requirement, not an interchangeable store. MySQL has no
   exclusion constraints; a document store has no cross-document invariant. This is
   *the* reason for the database choice.
+
+## Amendment — 2026-12-01: the vehicle constraint is dropped
+
+`migrations/0008_drop_vehicle_overlap.sql` removes
+`appointment_vehicle_no_overlap`. The brief constrains a booking by service bay
+and technician; a vehicle is not a resource the booking holds, and one car may
+have overlapping appointments. The technician and bay constraints, and
+everything above about them, are unchanged. The `409 vehicle-already-booked`
+response went with it.
 
 ## Evidence
 

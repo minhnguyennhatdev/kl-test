@@ -44,10 +44,12 @@ service. OpenTelemetry was planned and deliberately cut; see ADR 0006.
 
 ### Rules that are not negotiable
 
-- **The booking invariants live in the schema, not in application code.** Three
+- **The booking invariants live in the schema, not in application code.** Two
   GiST `EXCLUDE` constraints in `migrations/0004_appointments.sql` make a
-  double-booked technician, bay or vehicle unrepresentable. Never "fix" a 23P01 by
-  removing a constraint, and never add a write path that bypasses them.
+  double-booked technician or bay unrepresentable. Never "fix" a 23P01 by
+  removing a constraint, and never add a write path that bypasses them. (0004
+  also created a vehicle constraint; `0008` dropped it as a product decision —
+  a vehicle is not a held resource, so one car may have overlapping jobs.)
 - **Ranges are half-open `[start, end)`.** Back-to-back bookings must not collide.
 - **Nothing reads the system clock directly.** Inject `ClockService`
   (`@commons/modules/clock/clock.service.js`); tests use `FixedClock` from

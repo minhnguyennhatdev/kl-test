@@ -12,7 +12,7 @@ import { config } from '@configs/configuration.js';
  * should not have to take on trust:
  *
  *   1. exactly as many succeed as the read path said there was capacity for;
- *   2. no technician, bay or vehicle ends up double-booked — asked of the
+ *   2. no technician or bay ends up double-booked — asked of the
  *      database directly, not of the service that wrote it.
  *
  * It exits non-zero if either fails, so it is a test, not a demo. The database
@@ -160,8 +160,7 @@ async function main(): Promise<number> {
     WHERE a.status <> 'CANCELLED' AND b.status <> 'CANCELLED'
       AND a.slot && b.slot
       AND (a.technician_id = b.technician_id
-           OR a.service_bay_id = b.service_bay_id
-           OR a.vehicle_id = b.vehicle_id)
+           OR a.service_bay_id = b.service_bay_id)
   `);
 
   const problems: string[] = [];
@@ -171,7 +170,7 @@ async function main(): Promise<number> {
     );
   }
   if (overlaps.n !== 0) {
-    problems.push(`${overlaps.n} overlapping pairs share a technician, bay or vehicle`);
+    problems.push(`${overlaps.n} overlapping pairs share a technician or bay`);
   }
   if (other.length > 0) {
     problems.push(`${other.length} requests failed with something other than 409`);
@@ -193,7 +192,7 @@ async function main(): Promise<number> {
 
   console.log('  PASSED');
   console.log('    - winners matched the advertised capacity exactly');
-  console.log('    - the database holds no double-booked technician, bay or vehicle');
+  console.log('    - the database holds no double-booked technician or bay');
   console.log(`    - ${refused.length} losers were told why, in machine-readable form\n`);
   return 0;
 }

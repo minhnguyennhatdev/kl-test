@@ -41,7 +41,7 @@ x-dealership-id: {{dealership}}
 }
 
 ### Same car, overlapping time, a fresh key.
-### 409 vehicle-already-booked — a car cannot be on two ramps at once.
+### 201 — a vehicle is not a held resource, so it may overlap itself (ASM-17).
 POST {{host}}/api/v1/appointments
 content-type: application/json
 idempotency-key: 6f1b2d64-0a7c-4f2a-9f51-2f2e5a7c0002

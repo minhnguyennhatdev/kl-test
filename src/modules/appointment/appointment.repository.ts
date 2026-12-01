@@ -664,7 +664,7 @@ export class AppointmentRepository {
     trx: EntityManager,
     input: CreateAppointmentInput,
   ): Promise<string | undefined> {
-    return this.attemptPairs(trx, input.pairs, input.vehicleId, async (attempt, pair) => {
+    return this.attemptPairs(trx, input.pairs, async (attempt, pair) => {
       const inserted = await attempt.insert(AppointmentEntity, {
         dealershipId: input.dealershipId,
         customerId: input.customerId,
@@ -687,7 +687,7 @@ export class AppointmentRepository {
     trx: EntityManager,
     input: RescheduleAppointmentInput,
   ): Promise<string | undefined> {
-    return this.attemptPairs(trx, input.pairs, input.vehicleId, async (attempt, pair) => {
+    return this.attemptPairs(trx, input.pairs, async (attempt, pair) => {
       const updated = await attempt.update(
         AppointmentEntity,
         { id: input.appointmentId, dealershipId: input.dealershipId },
@@ -718,7 +718,6 @@ export class AppointmentRepository {
   private async attemptPairs(
     trx: EntityManager,
     pairs: readonly CandidatePair[],
-    vehicleId: string,
     write: (attempt: EntityManager, pair: CandidatePair) => Promise<string>,
   ): Promise<string | undefined> {
     for (const pair of pairs) {
@@ -732,16 +731,6 @@ export class AppointmentRepository {
         // retried from the start.
         if (!pgError.code || !PAIR_FAILURES.has(pgError.code)) {
           throw error;
-        }
-
-        // E3. The vehicle clashes whichever technician and bay are tried, so
-        // there is nothing to retry — answer immediately.
-        if (pgError.constraint === 'appointment_vehicle_no_overlap') {
-          throw new DomainError(
-            DOMAIN_ERROR.VEHICLE_ALREADY_BOOKED,
-            'This vehicle already has an appointment that overlaps the requested time',
-            { vehicleId },
-          );
         }
       }
     }

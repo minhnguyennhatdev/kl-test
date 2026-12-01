@@ -29,7 +29,6 @@ export const DOMAIN_ERROR = {
   // the dealership could, but not then — worth retrying at another time
   NO_QUALIFIED_TECHNICIAN: 'no-qualified-technician',
   NO_BAY_AVAILABLE: 'no-bay-available',
-  VEHICLE_ALREADY_BOOKED: 'vehicle-already-booked',
   SLOT_UNAVAILABLE: 'slot-unavailable',
 
   // lifecycle and access
@@ -72,7 +71,6 @@ export const DOMAIN_ERROR_STATUS: Readonly<Record<DomainErrorCode, number>> = {
 
   [DOMAIN_ERROR.NO_QUALIFIED_TECHNICIAN]: 409,
   [DOMAIN_ERROR.NO_BAY_AVAILABLE]: 409,
-  [DOMAIN_ERROR.VEHICLE_ALREADY_BOOKED]: 409,
   [DOMAIN_ERROR.SLOT_UNAVAILABLE]: 409,
 
   [DOMAIN_ERROR.ILLEGAL_STATUS_TRANSITION]: 409,

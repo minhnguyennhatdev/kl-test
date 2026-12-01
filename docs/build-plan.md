@@ -39,7 +39,7 @@ The brief invites assumptions. These are the ones this build makes. Every one of
 | ASM-14 | Tenancy | **Multi-dealership.** Every query is scoped by `dealership_id`; no cross-dealership booking exists in the domain, which is also the documented sharding key. | Core |
 | ASM-15 | Cancellation | **Any time, free, slot released immediately.** No window, no fee. | Cheap |
 | ASM-16 | Notifications | **Out of scope**, stubbed behind an `appointment.confirmed` outbox event. | Cheap |
-| ASM-17 | Vehicle double-booking | **Prevented.** A vehicle cannot be in two bays at once — enforced as a third exclusion constraint on `vehicle_id`. Not in the brief; obviously true in the domain. | Core |
+| ASM-17 | Vehicle double-booking | **Allowed.** Planned as a third exclusion constraint on `vehicle_id`; later dropped (`0008`), because the brief constrains bookings by bay and technician only. | Core |
 | ASM-18 | Parts, loaner cars, drop-off vs wait | **Out of scope**, named as the integration seam to the Supply domain. | Cheap |
 
 Two further decisions worth stating because they are not obvious:
@@ -140,7 +140,7 @@ validate schema
 
 Errors as **RFC 9457 problem+json** with stable machine-readable types: `slot-unavailable`,
 `no-qualified-technician`, `no-bay-available`, `service-not-offered`, `outside-opening-hours`,
-`vehicle-already-booked`, `lead-time-violation`.
+`lead-time-violation`.
 
 **The `SAVEPOINT` is not optional.** In Postgres a constraint violation poisons the whole transaction — retrying the next candidate without a savepoint yields `25P02 current transaction is aborted`. This is precisely the kind of detail a code-generating model gets confidently wrong, and it is worth a dated entry in the AI log when it happens.
 
@@ -229,6 +229,8 @@ ALTER TABLE appointment ADD CONSTRAINT appt_vehicle_no_overlap
   EXCLUDE USING gist (vehicle_id WITH =, slot WITH &&)
   WHERE (status <> 'CANCELLED');
 ```
+
+(The vehicle constraint was built, then dropped in `0008`: see ASM-17.)
 
 Three design points hiding in that DDL, each worth a sentence in the design doc:
 
@@ -319,7 +321,7 @@ Idempotency is implemented as `INSERT … ON CONFLICT DO NOTHING` on the key tab
 | D5 | Illegal status transitions rejected | unit |
 | E1 | Unknown vehicle / vehicle not owned by customer | integration |
 | E2 | Service type not offered by this dealership | integration |
-| E3 | Vehicle already booked elsewhere → DB rejects | integration |
+| E3 | Same vehicle at an overlapping time → booked (ASM-17) | integration |
 | E4 ★ | Duplicate submit replays, creates no second booking | integration + concurrency |
 | E5 | Malformed input: negative duration, end before start | contract |
 | F1 | Technician sickness → blackout covers it; bulk reassignment *out of scope* | covered by F2's shared blackout path |

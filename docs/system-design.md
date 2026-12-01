@@ -20,7 +20,7 @@ The brief's three core requirements map to the code like this:
 | Requirement | Where it is met |
 |---|---|
 | **R1** Resource-constrained booking: vehicle, service type, dealership, desired time | `POST /appointments` takes exactly those four ([§3.2](#32-booking-post-appointments)). The technician and bay are assigned by the system. |
-| **R2** Real-time availability check: a bay **and** a qualified technician for the **entire** duration | `planSlot` and `findCandidates` choose candidates; three exclusion constraints make the check atomic with the write ([§3.3](#33-the-write-transaction), [§2.3](#23-the-invariant-underneath-both)). |
+| **R2** Real-time availability check: a bay **and** a qualified technician for the **entire** duration | `planSlot` and `findCandidates` choose candidates; two exclusion constraints make the check atomic with the write ([§3.3](#33-the-write-transaction), [§2.3](#23-the-invariant-underneath-both)). |
 | **R3** Confirmed appointment record: customer, vehicle, technician, bay | The `appointment` row, written in the same transaction as its audit event and outbox message, and returned as `AppointmentView`. |
 
 Related documents:
@@ -33,8 +33,8 @@ Related documents:
 
 Two ideas shape everything below:
 
-- **The booking invariant lives in the schema.** Three GiST `EXCLUDE`
-  constraints make a double-booked technician, bay or vehicle impossible to
+- **The booking invariant lives in the schema.** Two GiST `EXCLUDE`
+  constraints make a double-booked technician or bay impossible to
   store ([ADR 0002](adr/0002-exclusion-constraints.md)). The application picks
   good candidates; the database refuses bad ones.
 - **Reads are advisory, writes are authoritative**
@@ -51,7 +51,9 @@ Two ideas shape everything below:
 *Overview. Clients reach the API through one request pipeline; the domain stays
 pure, repositories talk to PostgreSQL, and the booking invariant lives in the
 schema. "Scheduling module" in the picture is now two modules, `availability`
-and `appointment` ([§1.2](#12-module-dependencies)).*
+and `appointment` ([§1.2](#12-module-dependencies)), and the `appointment`
+table has two exclusion constraints, technician and bay: `0008` dropped the
+vehicle one ([§2.3](#23-the-invariant-underneath-both)).*
 
 ### 1.1 Layers inside the service
 
@@ -179,8 +181,7 @@ to `migrations/0004_appointments.sql`:
 slot tstzrange NOT NULL,                                 -- service range + turnaround buffer
 CHECK (lower_inc(slot) AND NOT upper_inc(slot)),          -- half-open, enforced
 EXCLUDE USING gist (technician_id  WITH =, slot WITH &&) WHERE (status <> 'CANCELLED'),
-EXCLUDE USING gist (service_bay_id WITH =, slot WITH &&) WHERE (status <> 'CANCELLED'),
-EXCLUDE USING gist (vehicle_id     WITH =, slot WITH &&) WHERE (status <> 'CANCELLED')
+EXCLUDE USING gist (service_bay_id WITH =, slot WITH &&) WHERE (status <> 'CANCELLED')
 ```
 
 The constraints have these consequences:
@@ -191,6 +192,8 @@ The constraints have these consequences:
 - **`NO_SHOW` deliberately keeps its slot.**
 - **Skills and capabilities** are `text[]` with GIN indexes, and qualification is
   set containment (`@>`).
+- **A vehicle is not a held resource.** 0004 also created a vehicle constraint;
+  `0008` dropped it, so the same car may have overlapping appointments (ASM-17).
 
 ### 2.4 Core tables
 
@@ -279,12 +282,12 @@ dealership ─┬─ opening_hours / opening_exception      when the workshop is
 |---|---|
 | `dealership_id` | Which dealership. Every read is scoped by it. |
 | `customer_id` | Who the booking is for. |
-| `vehicle_id` | Which car. Also the third no-overlap rule: one car can't be in two places. |
+| `vehicle_id` | Which car. Not checked for overlaps (ASM-17). |
 | `service_type_id` | Which job. Its duration and requirements were used to plan the booking. |
 | `technician_id` | The technician the system assigned. |
 | `service_bay_id` | The bay the system assigned. |
 | `service_starts_at` / `service_ends_at` | The time the customer is told. |
-| `slot` | The time the technician, bay and car are actually held: the service time plus the turnaround buffer, half-open `[start, end)`. **The three exclusion constraints in §2.3 run on this column.** |
+| `slot` | The time the technician and bay are actually held: the service time plus the turnaround buffer, half-open `[start, end)`. **The two exclusion constraints in §2.3 run on this column.** |
 | `status` | `CONFIRMED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED` or `NO_SHOW`. Only `CANCELLED` frees the slot. |
 | `notes` | Free text from the advisor. |
 | `updated_at` | Last change, kept by a trigger so no code path can forget it. |
@@ -317,7 +320,8 @@ The rest, briefly:
 
 *The booking journey as a user sees it, with the scenario ids from
 [`scenarios.md`](scenarios.md) on each outcome. The sections below follow the
-same request through the code.*
+same request through the code. E3 in the amber box predates `0008`: the same car
+at an overlapping time now books (ASM-17).*
 
 Each booking passes two checks, in this order:
 
@@ -395,8 +399,7 @@ AppointmentService.book(command)
 
  on any DomainError: booking_conflicts_total{reason}; if the reason is
  no-qualified-technician, no-bay-available or slot-unavailable, attach
- alternatives from AvailabilityService.nearest. vehicle-already-booked gets
- none, because availability doesn't know where that car is booked.
+ alternatives from AvailabilityService.nearest.
 ```
 
 ### 3.3 The write transaction
@@ -417,7 +420,6 @@ BEGIN
       SAVEPOINT typeorm_1
       INSERT INTO appointment (…, technician_id, service_bay_id, slot)
         ok                           → RELEASE SAVEPOINT, stop
-        23P01 on vehicle constraint  → ROLLBACK TO SAVEPOINT → 409 vehicle-already-booked
         23P01 on technician or bay   → ROLLBACK TO SAVEPOINT, next pair
         55P03 lock not available     → ROLLBACK TO SAVEPOINT, next pair
   no pair landed → throw, which rolls back and releases the key → "exhausted"
@@ -670,7 +672,7 @@ means a rework, and **cheap** means configuration or a new column.
 | ASM-14 | One dealership or many? | **Many.** Every query is scoped by `dealership_id`, which is also the natural sharding key (§8). | core |
 | ASM-15 | Cancellation rules? | **Any time, free, slot released immediately.** | cheap |
 | ASM-16 | Notifications? | **Out of scope**, behind an `appointment.confirmed` outbox row written in the booking transaction. | cheap |
-| ASM-17 | Can a vehicle be double-booked? | **No.** A car can't be on two ramps at once, at any dealership. Not in the brief; true in the domain. A third exclusion constraint enforces it, on `vehicle_id`. Several customers booking the same car at different times is fine. Nothing stops one car being registered as two rows; registering vehicles is outside this service. | core |
+| ASM-17 | Can a vehicle be double-booked? | **Yes, it isn't checked.** The brief constrains a booking by bay and technician only, so the vehicle is not a held resource: one car may have two jobs at once, or be booked separately by customers who share it. 0004 once enforced it with a third exclusion constraint; `0008` dropped it. | core |
 | ASM-18 | Parts, loan cars, drop-off or wait? | **Out of scope**, named as the seam to the Supply domain. | cheap |
 
 Two further decisions that aren't obvious:

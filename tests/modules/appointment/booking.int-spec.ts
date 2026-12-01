@@ -276,20 +276,19 @@ describe('booking a service appointment', () => {
     });
   });
 
-  describe('E3 · a vehicle cannot be in two places', () => {
-    it('refuses the same car at an overlapping time, on a different technician and bay', async () => {
+  describe('E3 · a vehicle is not a held resource', () => {
+    it('books the same car at an overlapping time, on a different technician and bay', async () => {
       await service.book(command({ desiredStart: at('09:00') }));
 
-      await expect(
-        service.book(
-          command({
-            serviceTypeCode: 'EV_BATTERY_HEALTH',
-            desiredStart: at('09:30'),
-          }),
-        ),
-      ).rejects.toMatchObject({ code: 'vehicle-already-booked' });
+      const second = await service.book(
+        command({
+          serviceTypeCode: 'EV_BATTERY_HEALTH',
+          desiredStart: at('09:30'),
+        }),
+      );
 
-      expect(await countAppointments()).toBe(1);
+      expect(second.replayed).toBe(false);
+      expect(await countAppointments()).toBe(2);
     });
   });
 

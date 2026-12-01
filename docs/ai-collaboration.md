@@ -107,7 +107,8 @@ ambiguities, each with a recommended default.
 **Changed:** I chose the default for each ambiguity; they are now the assumption
 register in [`system-design.md` §7](system-design.md#7-ambiguities-and-assumptions).
 Two went beyond the brief because they are true in the domain: a vehicle can't be
-booked twice at the same time anywhere (a third exclusion constraint), and a
+booked twice at the same time anywhere (a third exclusion constraint, later
+dropped in `0008` when I decided a vehicle is not a held resource), and a
 no-show keeps its slot (only `CANCELLED` frees one).
 
 **Checked:** each scenario became a row in the test matrix, and

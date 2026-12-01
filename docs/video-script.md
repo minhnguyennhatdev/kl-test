@@ -61,8 +61,8 @@ transactions.
 1. Interim service, **Find slots**: capacity 4, shown in the dealership's hours.
 2. Golf at 09:00, **Book**: overlapping rows drop from 4 to 3. Car, job and time
    only; the system assigns the rest.
-3. Golf at 09:30: `409 vehicle-already-booked`. Problem+JSON, so the client branches
-   on `type`.
+3. Golf at 09:30: `201`. Only the technician and bay are held, not the car, so
+   the same vehicle can have a second job.
 4. EV battery health, list left on screen. A `curl` takes 08:00 behind its back.
    Corsa at 08:00 from the stale list: `409 no-qualified-technician`, with three
    alternatives, the first at exactly 10:00.

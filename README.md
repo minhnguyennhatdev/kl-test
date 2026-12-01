@@ -14,13 +14,13 @@ computer enforces.
 > A booking is not "write a row after checking". Checking and then writing is a
 > check-then-act race: two concurrent requests for the last slot both pass the
 > check and both book it. Here the invariant lives in the schema as PostgreSQL
-> exclusion constraints, so a double-booked technician, bay or vehicle is
+> exclusion constraints, so a double-booked technician or bay is
 > *unrepresentable* — from any code path, any replica, any future bug.
 > See [ADR 0002](docs/adr/0002-exclusion-constraints.md).
 
 ## What is here
 
-Complete and running: the schema and its three exclusion constraints, a pure
+Complete and running: the schema and its two exclusion constraints, a pure
 domain layer, the booking write path with idempotency and candidate retry,
 advisory availability in a fixed number of queries, reschedule and cancel, 409s
 that carry alternatives, correlation ids, Prometheus metrics, an OpenAPI document
@@ -169,8 +169,9 @@ workshop:
 
 - back-to-back bookings (09:00–10:00 then 10:00–11:00) are **accepted** — ranges
   are half-open `[start, end)`, so adjacency is not overlap;
-- overlapping bookings are rejected for the **technician**, the **bay** and the
-  **vehicle** independently;
+- overlapping bookings are rejected for the **technician** and the **bay**
+  independently; the same **vehicle** may overlap itself, because a car is not a
+  held resource;
 - a booking whose *tail* runs into an existing one is rejected, even though its
   start time is free;
 - a turnaround buffer blocks a literally adjacent booking, through the same
@@ -275,10 +276,6 @@ while the customer is still on the phone:
   "alternatives": [ { "startsAt": "2026-11-30T08:00:00.000Z", "capacity": 1 }, … ] }
 ```
 
-A vehicle clash deliberately gets no alternatives: availability knows about
-technicians and bays, not about where that car already is, so anything it
-suggested could fail for the same reason.
-
 ### Seeing it work
 
 `docker compose up --build`, then:
@@ -300,7 +297,7 @@ suggested could fail for the same reason.
 
   PASSED
     - winners matched the advertised capacity exactly
-    - the database holds no double-booked technician, bay or vehicle
+    - the database holds no double-booked technician or bay
     - 20 losers were told why, in machine-readable form
 ```
 
@@ -328,7 +325,6 @@ client has to tell these apart without reading English:
 | `no-skilled-technician` · `no-capable-bay` | 422 | This dealership can never do this job. Stop asking. |
 | `no-qualified-technician` · `no-bay-available` | 409 | It could, but not then. Try another slot. |
 | `slot-unavailable` | 409 | Someone booked it between the read and the write. |
-| `vehicle-already-booked` | 409 | That car is on another ramp at that time. |
 | `outside-opening-hours` · `lead-time-violation` | 422 | The calendar says no. |
 | `idempotency-key-reused` | 422 | That key was used for a different request. |
 | `illegal-status-transition` | 409 | You cannot move or cancel it from the state it is in. |
@@ -407,8 +403,9 @@ The ones that shape the schema:
 - a booking must fit inside **one opening window and one shift** — no multi-day jobs;
 - **the system assigns** the technician and bay; the request names only vehicle,
   service type, dealership and desired time, exactly as the brief words it;
-- a **vehicle cannot be booked twice** at the same time, anywhere — not in the
-  brief, but true in the domain;
+- a **vehicle is not checked for overlaps**: the brief constrains bookings by
+  bay and technician only, so one car may have two jobs at once, or be shared by
+  customers who book it separately;
 - a **no-show keeps its slot**; only a cancellation releases it.
 
 ## AI Collaboration Narrative
