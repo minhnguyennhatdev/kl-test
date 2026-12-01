@@ -305,7 +305,7 @@ The rest, briefly:
 | Table | What it is for |
 |---|---|
 | `customer` | Name and contact details of the vehicle's owner. |
-| `vehicle` | Make, model, year, and its `customer_id`. A booking names the car by its `id`; there is no VIN, because the brief asks for "a specific vehicle" and never for one (dropped in `0007`). |
+| `vehicle` | Make, model, year, and its `customer_id`. A booking names the car by its `id`, as the brief asks for "a specific vehicle". |
 | `appointment_event` | Append-only audit trail: `event_type`, `payload`, `actor`, `occurred_at` for every booking, move and cancellation. |
 | `outbox` | Messages such as `appointment.confirmed` (`topic`, `payload`), written in the booking transaction so nothing is announced for a booking that rolled back. `published_at` is for a relay that is out of scope. |
 
@@ -670,7 +670,7 @@ means a rework, and **cheap** means configuration or a new column.
 | ASM-14 | One dealership or many? | **Many.** Every query is scoped by `dealership_id`, which is also the natural sharding key (§8). | core |
 | ASM-15 | Cancellation rules? | **Any time, free, slot released immediately.** | cheap |
 | ASM-16 | Notifications? | **Out of scope**, behind an `appointment.confirmed` outbox row written in the booking transaction. | cheap |
-| ASM-17 | Can a vehicle be double-booked? | **No.** A car can't be on two ramps at once, at any dealership. Not in the brief; true in the domain. A third exclusion constraint enforces it, on `vehicle_id`. Several customers booking the same car at different times is fine. Without a VIN nothing stops one car being registered twice; registering vehicles is outside this service. | core |
+| ASM-17 | Can a vehicle be double-booked? | **No.** A car can't be on two ramps at once, at any dealership. Not in the brief; true in the domain. A third exclusion constraint enforces it, on `vehicle_id`. Several customers booking the same car at different times is fine. Nothing stops one car being registered as two rows; registering vehicles is outside this service. | core |
 | ASM-18 | Parts, loan cars, drop-off or wait? | **Out of scope**, named as the seam to the Supply domain. | cheap |
 
 Two further decisions that aren't obvious:
